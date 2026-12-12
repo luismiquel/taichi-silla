@@ -36,6 +36,7 @@ import { ExpressKitSection } from './ExpressKitSection';
 import { WellnessEvolutionCard } from './WellnessEvolutionCard';
 import { CustomRoutinesSection } from './CustomRoutinesSection';
 import { DailyReminderCard } from './DailyReminderCard';
+import { MonthlyConsistencyCalendar } from './MonthlyConsistencyCalendar';
 
 interface PersonalPlanViewProps {
   plan: PersonalPlan;
@@ -46,6 +47,7 @@ interface PersonalPlanViewProps {
   svgAnimationEnabled: boolean;
   programProgress: ProgramProgress;
   onStartRoutine: (startIndex?: number) => void;
+  onPrintActivePlanVisualSheet: () => void;
   onSelectExpressKit: (kitId: ExpressKitId) => void;
   onStartCustomRoutine: (routine: CustomRoutine, exercises: Exercise[]) => void;
   onPrintCustomRoutine: (routine: CustomRoutine, exercises: Exercise[]) => void;
@@ -71,6 +73,7 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
   svgAnimationEnabled,
   programProgress,
   onStartRoutine,
+  onPrintActivePlanVisualSheet,
   onSelectExpressKit,
   onStartCustomRoutine,
   onPrintCustomRoutine,
@@ -103,10 +106,6 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
       hour: '2-digit',
       minute: '2-digit',
     }).format(d);
-  };
-
-  const handlePrintRoutine = () => {
-    window.print();
   };
 
   return (
@@ -154,11 +153,11 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
 
             <button
               type="button"
-              onClick={handlePrintRoutine}
+              onClick={onPrintActivePlanVisualSheet}
               className="min-h-[54px] px-5 py-3.5 rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-btn transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Printer className="w-5 h-5 text-[#4D7C6F]" />
-              <span>Imprimir rutina</span>
+              <span>Imprimir lámina visual</span>
             </button>
 
             <button
@@ -232,6 +231,9 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Monthly Visual Consistency Calendar */}
+        <MonthlyConsistencyCalendar sessions={sessions} />
 
         {/* Wellness Before/After Evolution Mini Bar Chart */}
         <WellnessEvolutionCard records={wellnessRecords} />

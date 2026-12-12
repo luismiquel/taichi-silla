@@ -28,9 +28,9 @@ import {
   ZenAudioPreferences,
 } from './types/taichi';
 import {
-  formatClock,
-  formatMinutes,
   generatePersonalPlan,
+  GOAL_OPTIONS,
+  MOBILITY_OPTIONS,
 } from './utils/routineEngine';
 import { buildExpressRoutinePlan } from './utils/expressRoutines';
 import { parseTimeHHMM } from './utils/calendarIcs';
@@ -81,7 +81,11 @@ import { BackupSection } from './components/BackupSection';
 import { ExpressKitSection } from './components/ExpressKitSection';
 import { CustomRoutinesSection } from './components/CustomRoutinesSection';
 import { DailyReminderCard } from './components/DailyReminderCard';
-import { ExerciseIllustration } from './components/ExerciseIllustration';
+import { MonthlyConsistencyCalendar } from './components/MonthlyConsistencyCalendar';
+import {
+  PrintableVisualSheetModal,
+  VisualSheetPayload,
+} from './components/PrintableVisualSheetModal';
 
 const TEXT_SIZE_OPTIONS: {
   value: TextSizePreference;
@@ -161,10 +165,8 @@ export default function App() {
     const now = new Date();
     return now.getHours() * 60 + now.getMinutes();
   });
-  const [printingCustomRoutine, setPrintingCustomRoutine] = useState<{
-    routine: CustomRoutine;
-    exercises: Exercise[];
-  } | null>(null);
+  const [visualSheet, setVisualSheet] = useState<VisualSheetPayload | null>(null);
+  const [isFullscreenPlayer, setIsFullscreenPlayer] = useState(false);
   const [diplomaProgram, setDiplomaProgram] = useState<ProgramType | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('plan');
@@ -199,27 +201,69 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Print clean custom routine sheet when user clicks "Imprimir" on a custom routine
+  // Sync browser native fullscreen exit (if user presses Esc while in browser fullscreen)
   useEffect(() => {
-    if (!printingCustomRoutine) return;
-    document.body.classList.add('printing-custom-routine-active');
-
-    const cleanup = () => {
-      document.body.classList.remove('printing-custom-routine-active');
-      setPrintingCustomRoutine(null);
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreenPlayer(false);
+      }
     };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () =>
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
 
-    window.addEventListener('afterprint', cleanup);
-    const printTimer = window.setTimeout(() => {
-      window.print();
-    }, 120);
+  const handleToggleFullscreenPlayer = () => {
+    setIsFullscreenPlayer((prev) => {
+      const next = !prev;
+      if (next) {
+        try {
+          if (
+            document.documentElement.requestFullscreen &&
+            !document.fullscreenElement
+          ) {
+            void document.documentElement.requestFullscreen().catch(() => {
+              // CSS fullscreen mode still works seamlessly inside iframes/iOS
+            });
+          }
+        } catch {
+          // Ignore if blocked by browser policy
+        }
+      } else {
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            void document.exitFullscreen().catch(() => {
+              // Ignore
+            });
+          }
+        } catch {
+          // Ignore
+        }
+      }
+      return next;
+    });
+  };
 
-    return () => {
-      window.clearTimeout(printTimer);
-      window.removeEventListener('afterprint', cleanup);
-      document.body.classList.remove('printing-custom-routine-active');
-    };
-  }, [printingCustomRoutine]);
+  const handleOpenActivePlanVisualSheet = () => {
+    if (!plan) return;
+    setVisualSheet({
+      title: plan.title,
+      subtitle: `Plan Personal · Nivel ${MOBILITY_OPTIONS[plan.answers.mobility].short} · ${GOAL_OPTIONS[plan.answers.goal].short}`,
+      exercises: plan.exercises,
+    });
+  };
+
+  const handleOpenCustomRoutineVisualSheet = (
+    routine: CustomRoutine,
+    exercises: Exercise[]
+  ) => {
+    if (exercises.length === 0) return;
+    setVisualSheet({
+      title: routine.name,
+      subtitle: 'Rutina personalizada guardada en Mis Rutinas',
+      exercises,
+    });
+  };
 
   const handleCycleTheme = () => {
     setTheme((prev) => {
@@ -599,6 +643,16 @@ export default function App() {
       stopAmbientSound();
       void releaseScreenWakeLock();
       setSessionAutoStart(false);
+      if (isFullscreenPlayer) {
+        setIsFullscreenPlayer(false);
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            void document.exitFullscreen().catch(() => {});
+          }
+        } catch {
+          // Ignore
+        }
+      }
     } else if (!activePlayerPlan && plan) {
       setActivePlayerPlan(plan);
     }
@@ -642,6 +696,8 @@ export default function App() {
     ? programProgress.completedDays[currentPlayerPlan.programContext.program].length
     : undefined;
 
+  const fullscreenChromeHidden = isFullscreenPlayer && activeTab === 'sesion';
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#1F2937]">
       <a
@@ -651,8 +707,9 @@ export default function App() {
         Saltar al contenido principal
       </a>
 
-      {/* Fixed 3-Zone Header: Brand | 4 Clear Single-Line Tabs | Visible Text Size Selector (A / A+ / A++) */}
-      <header className="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-sm border-b border-[#E5E0D8]">
+      {/* Fixed 3-Zone Header: hidden in Fullscreen / Caregiver Player Mode */}
+      {!fullscreenChromeHidden && (
+        <header className="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-sm border-b border-[#E5E0D8]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-4 sm:gap-8">
           <button
             type="button"
@@ -737,11 +794,16 @@ export default function App() {
           </div>
         </div>
       </header>
+      )}
 
       {/* Main Content */}
       <main
         id="contenido-principal"
-        className="app-main-content flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 pb-24 md:pb-16"
+        className={`app-main-content flex-1 w-full mx-auto ${
+          fullscreenChromeHidden
+            ? 'max-w-[1440px] px-4 sm:px-8 lg:px-10 py-4 sm:py-6 pb-8'
+            : 'max-w-6xl px-4 sm:px-6 lg:px-8 py-8 sm:py-12 pb-24 md:pb-16'
+        }`}
       >
         {/* In-App Daily Practice Reminder Banner (shows after preferred time if not practiced today) */}
         {(() => {
@@ -819,12 +881,15 @@ export default function App() {
               />
               {!plan && (
                 <>
+                  {sessions.length > 0 && (
+                    <div className="bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-8">
+                      <MonthlyConsistencyCalendar sessions={sessions} />
+                    </div>
+                  )}
                   <CustomRoutinesSection
                     routines={customRoutines}
                     onStartRoutine={handleStartCustomRoutine}
-                    onPrintRoutine={(routine, exercises) =>
-                      setPrintingCustomRoutine({ routine, exercises })
-                    }
+                    onPrintRoutine={handleOpenCustomRoutineVisualSheet}
                     onDeleteRoutine={handleDeleteCustomRoutine}
                     onOpenLibraryBuilder={() => {
                       setOpenLibraryBuilder(true);
@@ -852,11 +917,10 @@ export default function App() {
               svgAnimationEnabled={svgAnimationEnabled}
               programProgress={programProgress}
               onStartRoutine={handleStartRoutine}
+              onPrintActivePlanVisualSheet={handleOpenActivePlanVisualSheet}
               onSelectExpressKit={handleStartExpressKit}
               onStartCustomRoutine={handleStartCustomRoutine}
-              onPrintCustomRoutine={(routine, exercises) =>
-                setPrintingCustomRoutine({ routine, exercises })
-              }
+              onPrintCustomRoutine={handleOpenCustomRoutineVisualSheet}
               onDeleteCustomRoutine={handleDeleteCustomRoutine}
               onOpenLibraryBuilder={() => {
                 setOpenLibraryBuilder(true);
@@ -900,6 +964,8 @@ export default function App() {
               onOpenDiploma={(prog) => setDiplomaProgram(prog)}
               programCompletedCount={activeProgramCompletedCount}
               currentStreak={progressStats.currentStreak}
+              isFullscreen={isFullscreenPlayer}
+              onToggleFullscreen={handleToggleFullscreenPlayer}
             />
           ) : (
             <section className="max-w-2xl mx-auto bg-white border border-[#E5E0D8] rounded-2xl p-8 sm:p-10 text-center space-y-6">
@@ -956,101 +1022,57 @@ export default function App() {
         {activeTab === 'guia' && <EssentialGuide />}
       </main>
 
-      {/* Dedicated Printable Sheet for Custom Routines ("Mis Rutinas Creadas") */}
-      {printingCustomRoutine && (
-        <div className="custom-routine-print-root hidden p-6 space-y-6 bg-white text-[#111827]">
-          <div className="border-b border-[#D1D5DB] pb-4 space-y-1">
-            <p className="text-sm font-semibold text-[#4D7C6F]">
-              Tai Chi en Silla · Rutina Personalizada
+      {/* Quiet Editorial Footer (hidden in Fullscreen Player Mode) */}
+      {!fullscreenChromeHidden && (
+        <footer className="border-t border-[#E5E0D8] bg-[#F4F1EA] py-7 mb-16 md:mb-0">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 type-meta text-[#4B5563]">
+            <p>
+              Tai Chi en Silla: Plan Personal + Guía · Practica siempre dentro de tu rango cómodo.
             </p>
-            <h1 className="font-display text-3xl font-semibold">
-              {printingCustomRoutine.routine.name}
-            </h1>
-            <p className="text-base text-[#4B5563]">
-              {printingCustomRoutine.exercises.length} ejercicios · Duración
-              estimada:{' '}
-              {formatMinutes(
-                printingCustomRoutine.exercises.reduce(
-                  (sum, ex) => sum + ex.durationSeconds,
-                  0
-                )
-              )}
-            </p>
+            <p>Progreso guardado localmente sin registro.</p>
           </div>
-
-          <ol className="space-y-4">
-            {printingCustomRoutine.exercises.map((ex, idx) => (
-              <li
-                key={`print-${ex.id}`}
-                className="print-break-inside-avoid border border-[#D1D5DB] rounded-xl p-4 flex gap-4 items-start"
-              >
-                <div className="w-24 h-24 shrink-0">
-                  <ExerciseIllustration
-                    svgPose={ex.svgPose}
-                    title={ex.name}
-                    animate={false}
-                  />
-                </div>
-                <div className="flex-1 space-y-2">
-                  <h2 className="font-display text-xl font-semibold">
-                    {String(idx + 1).padStart(2, '0')}. {ex.name} (
-                    {formatClock(ex.durationSeconds)})
-                  </h2>
-                  <p className="text-sm text-[#374151]">{ex.benefit}</p>
-                  <ol className="list-decimal list-inside text-sm space-y-1">
-                    {ex.steps.map((step, sIdx) => (
-                      <li key={sIdx}>{step}</li>
-                    ))}
-                  </ol>
-                  <p className="text-sm font-semibold text-[#4D7C6F]">
-                    Respiración: {ex.breathCue}.
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
+        </footer>
       )}
 
-      {/* Quiet Editorial Footer */}
-      <footer className="border-t border-[#E5E0D8] bg-[#F4F1EA] py-7 mb-16 md:mb-0">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 type-meta text-[#4B5563]">
-          <p>
-            Tai Chi en Silla: Plan Personal + Guía · Practica siempre dentro de tu rango cómodo.
-          </p>
-          <p>Progreso guardado localmente sin registro.</p>
-        </div>
-      </footer>
-
-      {/* Mobile Bottom Navigation Bar for all 4 Tabs */}
-      <nav
-        aria-label="Navegación móvil"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E0D8]"
-      >
-        <div className="grid grid-cols-4 h-[62px]">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleTabChange(tab.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-1 text-[12px] font-semibold transition-colors cursor-pointer ${
-                  active ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
-                }`}
-              >
-                <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
-                <span className="whitespace-nowrap">{tab.mobileLabel}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Mobile Bottom Navigation Bar (hidden in Fullscreen Player Mode) */}
+      {!fullscreenChromeHidden && (
+        <nav
+          aria-label="Navegación móvil"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E0D8]"
+        >
+          <div className="grid grid-cols-4 h-[62px]">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleTabChange(tab.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex flex-col items-center justify-center gap-1 text-[12px] font-semibold transition-colors cursor-pointer ${
+                    active ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
+                  <span className="whitespace-nowrap">{tab.mobileLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {/* Discreet PWA Install Banner */}
-      <PWAInstallBanner />
+      {!fullscreenChromeHidden && <PWAInstallBanner />}
+
+      {/* Printable Large-Print Illustrated Visual Sheet Modal */}
+      {visualSheet && (
+        <PrintableVisualSheetModal
+          sheet={visualSheet}
+          onClose={() => setVisualSheet(null)}
+        />
+      )}
 
       {/* Printable & Downloadable Certificate Modal */}
       {diplomaProgram && (

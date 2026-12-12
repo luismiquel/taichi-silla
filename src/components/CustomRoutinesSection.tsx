@@ -136,7 +136,7 @@ export const CustomRoutinesSection: React.FC<CustomRoutinesSectionProps> = ({
                       className="min-h-[48px] px-4 py-2.5 rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-meta transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-45"
                     >
                       <Printer className="w-4 h-4 text-[#4D7C6F]" />
-                      <span>Imprimir</span>
+                      <span>Imprimir lámina visual</span>
                     </button>
 
                     <button

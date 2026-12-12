@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   CloudRain,
   Headphones,
+  Maximize2,
+  Minimize2,
   Music,
   Pause,
   Play,
@@ -66,6 +68,8 @@ interface SessionPlayerProps {
   onOpenDiploma?: (program: ProgramType) => void;
   programCompletedCount?: number;
   currentStreak: number;
+  isFullscreen: boolean;
+  onToggleFullscreen: () => void;
 }
 
 const TRANSITION_PAUSE_SECONDS = 5;
@@ -88,6 +92,8 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   onOpenDiploma,
   programCompletedCount,
   currentStreak,
+  isFullscreen,
+  onToggleFullscreen,
 }) => {
   const exercises = plan.exercises;
   const safeInitial = Math.min(Math.max(0, initialIndex), exercises.length - 1);
@@ -165,6 +171,18 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
       void releaseScreenWakeLock();
     };
   }, [speechAvailable]);
+
+  // Allow Escape key to smoothly exit Fullscreen / Caregiver Mode
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onToggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen, onToggleFullscreen]);
 
   // Keep device screen awake via Wake Lock API while playing
   useEffect(() => {
@@ -587,6 +605,18 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
         aria-labelledby="completion-heading"
         className="max-w-3xl mx-auto bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-10 space-y-8 text-center"
       >
+        {isFullscreen && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              className="min-h-[48px] px-4 py-2 rounded-xl border border-[#C6D8D1] bg-[#FAF8F5] hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-meta inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <Minimize2 className="w-5 h-5 text-[#4D7C6F]" />
+              <span>Salir de pantalla completa</span>
+            </button>
+          </div>
+        )}
         <div className="space-y-4">
           <div className="w-16 h-16 rounded-2xl bg-[#EEF4F1] border border-[#C6D8D1] text-[#4D7C6F] flex items-center justify-center mx-auto">
             <Award className="w-9 h-9" />
@@ -710,19 +740,58 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     isTransitioning && nextExercise ? nextExercise : currentExercise;
 
   return (
-    <section aria-labelledby="active-exercise-title" className="space-y-6">
-      {/* Top Title Bar */}
-      <div className="space-y-1">
-        <p className="type-meta font-semibold text-[#4D7C6F] tabular-nums">
-          {isTransitioning
-            ? `Pausa de transición · Siguiente: ejercicio ${currentIndex + 2} de ${exercises.length}`
-            : `Ejercicio ${currentIndex + 1} de ${exercises.length} · ${plan.title}`}
-        </p>
-        <h1 id="active-exercise-title" className="type-h2 text-[#1F2937]">
-          {isTransitioning && nextExercise
-            ? `Prepárate: ${nextExercise.name}`
-            : currentExercise.name}
-        </h1>
+    <section
+      aria-labelledby="active-exercise-title"
+      className={isFullscreen ? 'space-y-5' : 'space-y-6'}
+    >
+      {/* Top Title Bar with Fullscreen / Caregiver Mode Trigger */}
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="space-y-1.5 min-w-0">
+          <p
+            className={`font-semibold text-[#4D7C6F] tabular-nums ${
+              isFullscreen ? 'text-lg sm:text-xl' : 'type-meta'
+            }`}
+          >
+            {isTransitioning
+              ? `Pausa de transición · Siguiente: ejercicio ${currentIndex + 2} de ${exercises.length}`
+              : `Ejercicio ${currentIndex + 1} de ${exercises.length} · ${plan.title}`}
+          </p>
+          <h1
+            id="active-exercise-title"
+            className={
+              isFullscreen
+                ? 'font-display text-3xl sm:text-4xl lg:text-5xl font-semibold text-[#1F2937] leading-tight'
+                : 'type-h2 text-[#1F2937]'
+            }
+          >
+            {isTransitioning && nextExercise
+              ? `Prepárate: ${nextExercise.name}`
+              : currentExercise.name}
+          </h1>
+        </div>
+
+        <button
+          type="button"
+          onClick={onToggleFullscreen}
+          aria-pressed={isFullscreen}
+          className={`shrink-0 self-start rounded-xl font-semibold transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+            isFullscreen
+              ? 'min-h-[54px] px-5 py-3 bg-[#4D7C6F] hover:bg-[#3D655A] text-white border-2 border-[#4D7C6F] text-[17px]'
+              : 'min-h-[48px] px-4 py-2.5 border-2 border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] type-meta'
+          }`}
+        >
+          {isFullscreen ? (
+            <>
+              <Minimize2 className="w-5 h-5 shrink-0" />
+              <span>Salir de pantalla completa</span>
+            </>
+          ) : (
+            <>
+              <Maximize2 className="w-5 h-5 text-[#4D7C6F] shrink-0" />
+              <span>Pantalla completa</span>
+            </>
+          )}
+        </button>
       </div>
 
       {/* Audio, Hands-Free & Zen Sound Controls Bar */}
@@ -956,15 +1025,33 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
       </div>
 
       {/* Main Guided Player Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+      <div
+        className={`grid grid-cols-1 lg:grid-cols-12 items-start ${
+          isFullscreen ? 'gap-6 lg:gap-10' : 'gap-6 lg:gap-8'
+        }`}
+      >
         {/* Left/Center Visual Stage: Large Centered Illustration + Breathing Pacemaker + Circular Timer */}
-        <div className="lg:col-span-6 bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-8 flex flex-col items-center space-y-6">
+        <div
+          className={`lg:col-span-6 bg-white border border-[#E5E0D8] rounded-2xl flex flex-col items-center ${
+            isFullscreen ? 'p-6 sm:p-10 space-y-8' : 'p-6 sm:p-8 space-y-6'
+          }`}
+        >
           {/* Large Centered SVG Illustration with living 8s breathing cycle + discreet pause toggle */}
-          <div className="w-56 sm:w-64 mx-auto">
+          <div
+            className={`mx-auto ${
+              isFullscreen
+                ? 'w-72 sm:w-80 lg:w-96'
+                : 'w-56 sm:w-64'
+            }`}
+          >
             <ExerciseIllustration
               svgPose={displayedExercise.svgPose}
               title={displayedExercise.name}
-              className="w-56 h-56 sm:w-64 sm:h-64"
+              className={
+                isFullscreen
+                  ? 'w-72 h-72 sm:w-80 sm:h-80 lg:w-96 lg:h-96'
+                  : 'w-56 h-56 sm:w-64 sm:h-64'
+              }
               animate={true}
               paused={!svgAnimationEnabled || !isPlaying}
               showPauseToggle={true}
@@ -974,23 +1061,43 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
 
           {/* Visual Breathing Pacemaker right under the illustration (4s Inhale / 4s Exhale) */}
           <div
-            className="w-full p-5 rounded-2xl bg-[#EEF4F1] border border-[#C6D8D1] flex flex-col sm:flex-row items-center justify-center gap-5 text-center sm:text-left"
+            className={`w-full rounded-2xl bg-[#EEF4F1] border border-[#C6D8D1] flex flex-col sm:flex-row items-center justify-center text-center sm:text-left ${
+              isFullscreen ? 'p-6 gap-6' : 'p-5 gap-5'
+            }`}
             aria-live="polite"
           >
-            <div className="relative w-20 h-20 flex items-center justify-center shrink-0">
+            <div
+              className={`relative flex items-center justify-center shrink-0 ${
+                isFullscreen ? 'w-24 h-24' : 'w-20 h-20'
+              }`}
+            >
               <div className="absolute inset-0 rounded-full border-2 border-[#B9CEC6]" />
               <div
-                className="w-16 h-16 rounded-full bg-[#4D7C6F]/25 border-2 border-[#4D7C6F] flex items-center justify-center will-change-transform"
+                className={`rounded-full bg-[#4D7C6F]/25 border-2 border-[#4D7C6F] flex items-center justify-center will-change-transform ${
+                  isFullscreen ? 'w-20 h-20' : 'w-16 h-16'
+                }`}
                 style={{
                   transform: `scale(${breathScale.toFixed(3)})`,
                   transition: 'transform 220ms linear',
                 }}
               >
-                <Wind className="w-6 h-6 text-[#4D7C6F]" />
+                <Wind
+                  className={
+                    isFullscreen
+                      ? 'w-8 h-8 text-[#4D7C6F]'
+                      : 'w-6 h-6 text-[#4D7C6F]'
+                  }
+                />
               </div>
             </div>
             <div className="space-y-1">
-              <p className="type-h3 text-[#1F2937]">
+              <p
+                className={
+                  isFullscreen
+                    ? 'font-display text-2xl sm:text-3xl font-semibold text-[#1F2937]'
+                    : 'type-h3 text-[#1F2937]'
+                }
+              >
                 {isTransitioning
                   ? 'Respira hondo y descansa'
                   : isPlaying
@@ -999,7 +1106,13 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
                       : 'Exhala… (4 seg)'
                     : 'Respiración pausada'}
               </p>
-              <p className="type-meta text-[#4B5563]">
+              <p
+                className={
+                  isFullscreen
+                    ? 'text-lg sm:text-xl text-[#4B5563]'
+                    : 'type-meta text-[#4B5563]'
+                }
+              >
                 {displayedExercise.breathCue}
               </p>
             </div>
@@ -1007,7 +1120,11 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
 
           {/* Circular Countdown Timer & Wide Tactile Controls */}
           <div className="w-full pt-2 flex flex-col sm:flex-row items-center gap-6 justify-between">
-            <div className="relative w-36 h-36 flex items-center justify-center shrink-0">
+            <div
+              className={`relative flex items-center justify-center shrink-0 ${
+                isFullscreen ? 'w-44 h-44 sm:w-52 sm:h-52' : 'w-36 h-36'
+              }`}
+            >
               <svg
                 className="w-full h-full -rotate-90"
                 viewBox="0 0 150 150"
@@ -1039,12 +1156,20 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="font-display text-3xl font-semibold text-[#1F2937] tabular-nums">
+                <span
+                  className={`font-display font-semibold text-[#1F2937] tabular-nums leading-none ${
+                    isFullscreen ? 'text-4xl sm:text-5xl' : 'text-3xl'
+                  }`}
+                >
                   {isTransitioning
                     ? `0:0${transitionSecondsLeft ?? 0}`
                     : formatClock(secondsLeft)}
                 </span>
-                <span className="text-[13px] font-medium text-[#4B5563]">
+                <span
+                  className={`font-medium text-[#4B5563] mt-1 ${
+                    isFullscreen ? 'text-base sm:text-lg' : 'text-[13px]'
+                  }`}
+                >
                   {isTransitioning
                     ? 'Transición'
                     : secondsLeft <= 5 && isPlaying
@@ -1061,16 +1186,32 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                className="w-full min-h-[56px] px-6 py-3.5 rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold type-btn transition-colors flex items-center justify-center gap-2.5 whitespace-nowrap cursor-pointer"
+                className={`w-full rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold transition-colors flex items-center justify-center gap-2.5 whitespace-nowrap cursor-pointer ${
+                  isFullscreen
+                    ? 'min-h-[64px] px-7 py-4 text-xl sm:text-2xl'
+                    : 'min-h-[56px] px-6 py-3.5 type-btn'
+                }`}
               >
                 {isPlaying ? (
                   <>
-                    <Pause className="w-6 h-6 fill-current" />
+                    <Pause
+                      className={
+                        isFullscreen
+                          ? 'w-7 h-7 fill-current'
+                          : 'w-6 h-6 fill-current'
+                      }
+                    />
                     <span>Pausar</span>
                   </>
                 ) : (
                   <>
-                    <Play className="w-6 h-6 fill-current" />
+                    <Play
+                      className={
+                        isFullscreen
+                          ? 'w-7 h-7 fill-current'
+                          : 'w-6 h-6 fill-current'
+                      }
+                    />
                     <span>
                       {secondsLeft < totalForCurrent ? 'Reanudar' : 'Iniciar'}
                     </span>
@@ -1085,7 +1226,11 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
                   onClick={() =>
                     handleGoTo(isTransitioning ? currentIndex : currentIndex - 1)
                   }
-                  className="min-h-[52px] px-4 py-3 rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-meta transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className={`rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    isFullscreen
+                      ? 'min-h-[58px] px-5 py-3.5 text-lg sm:text-xl'
+                      : 'min-h-[52px] px-4 py-3 type-meta'
+                  }`}
                 >
                   <SkipBack className="w-5 h-5 shrink-0" />
                   <span>Anterior</span>
@@ -1094,7 +1239,11 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
                 <button
                   type="button"
                   onClick={() => handleGoTo(currentIndex + 1)}
-                  className="min-h-[52px] px-4 py-3 rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-meta transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                  className={`rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer ${
+                    isFullscreen
+                      ? 'min-h-[58px] px-5 py-3.5 text-lg sm:text-xl'
+                      : 'min-h-[52px] px-4 py-3 type-meta'
+                  }`}
                 >
                   <span>
                     {currentIndex === exercises.length - 1
@@ -1109,39 +1258,93 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
         </div>
 
         {/* Right Zone: Clear Step-by-Step Instructions & Benefit */}
-        <div className="lg:col-span-6 bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-8 space-y-6">
+        <div
+          className={`lg:col-span-6 bg-white border border-[#E5E0D8] rounded-2xl ${
+            isFullscreen ? 'p-6 sm:p-10 space-y-8' : 'p-6 sm:p-8 space-y-6'
+          }`}
+        >
           <div className="space-y-2 pb-5 border-b border-[#E5E0D8]">
-            <p className="type-meta font-semibold text-[#A34E36]">
+            <p
+              className={`font-semibold text-[#A34E36] ${
+                isFullscreen ? 'text-lg' : 'type-meta'
+              }`}
+            >
               Beneficio principal
             </p>
-            <p className="type-lead text-[#1F2937]">
+            <p
+              className={
+                isFullscreen
+                  ? 'text-xl sm:text-2xl text-[#1F2937] leading-relaxed'
+                  : 'type-lead text-[#1F2937]'
+              }
+            >
               {displayedExercise.benefit}
             </p>
           </div>
 
-          <div className="space-y-4">
-            <h2 className="type-h3 text-[#1F2937]">Cómo hacerlo paso a paso</h2>
-            <ol className="space-y-3.5">
+          <div className={isFullscreen ? 'space-y-5' : 'space-y-4'}>
+            <h2
+              className={
+                isFullscreen
+                  ? 'font-display text-2xl sm:text-3xl font-semibold text-[#1F2937]'
+                  : 'type-h3 text-[#1F2937]'
+              }
+            >
+              Cómo hacerlo paso a paso
+            </h2>
+            <ol className={isFullscreen ? 'space-y-4' : 'space-y-3.5'}>
               {displayedExercise.steps.map((stepText, idx) => (
                 <li
                   key={idx}
-                  className="flex items-start gap-4 p-4 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8]"
+                  className={`flex items-start gap-4 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8] ${
+                    isFullscreen ? 'p-5 sm:p-6' : 'p-4'
+                  }`}
                 >
-                  <span className="w-8 h-8 rounded-lg bg-[#4D7C6F] text-white font-semibold text-[16px] flex items-center justify-center shrink-0 tabular-nums mt-0.5">
+                  <span
+                    className={`rounded-lg bg-[#4D7C6F] text-white font-semibold flex items-center justify-center shrink-0 tabular-nums mt-0.5 ${
+                      isFullscreen
+                        ? 'w-11 h-11 text-xl'
+                        : 'w-8 h-8 text-[16px]'
+                    }`}
+                  >
                     {idx + 1}
                   </span>
-                  <span className="type-body text-[#1F2937]">{stepText}</span>
+                  <span
+                    className={
+                      isFullscreen
+                        ? 'text-xl sm:text-2xl lg:text-[26px] leading-relaxed font-medium text-[#1F2937]'
+                        : 'type-body text-[#1F2937]'
+                    }
+                  >
+                    {stepText}
+                  </span>
                 </li>
               ))}
             </ol>
           </div>
 
           {!isTransitioning && nextExercise && (
-            <div className="p-4 rounded-xl bg-[#FBF1ED] border border-[#EBD5CC] space-y-1">
-              <p className="type-meta font-semibold text-[#A34E36]">
+            <div
+              className={`rounded-xl bg-[#FBF1ED] border border-[#EBD5CC] space-y-1 ${
+                isFullscreen ? 'p-5' : 'p-4'
+              }`}
+            >
+              <p
+                className={`font-semibold text-[#A34E36] ${
+                  isFullscreen ? 'text-lg' : 'type-meta'
+                }`}
+              >
                 A continuación
               </p>
-              <p className="type-body text-[#1F2937]">{nextExercise.name}</p>
+              <p
+                className={
+                  isFullscreen
+                    ? 'text-xl sm:text-2xl font-semibold text-[#1F2937]'
+                    : 'type-body text-[#1F2937]'
+                }
+              >
+                {nextExercise.name}
+              </p>
             </div>
           )}
         </div>
