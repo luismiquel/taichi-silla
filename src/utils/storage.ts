@@ -153,6 +153,20 @@ const DEFAULT_ZEN_AUDIO: ZenAudioPreferences = {
   ambientMode: 'drone',
 };
 
+function sanitizeAmbientMode(
+  mode: unknown
+): ZenAudioPreferences['ambientMode'] {
+  if (
+    mode === 'drone' ||
+    mode === 'rain' ||
+    mode === 'stream' ||
+    mode === 'bamboo'
+  ) {
+    return mode;
+  }
+  return 'drone';
+}
+
 export function loadZenAudioPreferences(): ZenAudioPreferences {
   try {
     const raw = localStorage.getItem(KEYS.ZEN_AUDIO);
@@ -163,7 +177,7 @@ export function loadZenAudioPreferences(): ZenAudioPreferences {
         typeof parsed.bowlEnabled === 'boolean' ? parsed.bowlEnabled : true,
       ambientEnabled:
         typeof parsed.ambientEnabled === 'boolean' ? parsed.ambientEnabled : false,
-      ambientMode: parsed.ambientMode === 'rain' ? 'rain' : 'drone',
+      ambientMode: sanitizeAmbientMode(parsed.ambientMode),
     };
   } catch {
     return DEFAULT_ZEN_AUDIO;
@@ -692,7 +706,7 @@ export function parseProgressBackupFile(rawText: string): ProgressBackupData {
     bowlEnabled: typeof rawZen.bowlEnabled === 'boolean' ? rawZen.bowlEnabled : true,
     ambientEnabled:
       typeof rawZen.ambientEnabled === 'boolean' ? rawZen.ambientEnabled : false,
-    ambientMode: rawZen.ambientMode === 'rain' ? 'rain' : 'drone',
+    ambientMode: sanitizeAmbientMode(rawZen.ambientMode),
   };
 
   return {

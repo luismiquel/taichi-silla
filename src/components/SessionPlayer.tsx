@@ -18,6 +18,7 @@ import {
   SkipForward,
   Volume2,
   VolumeX,
+  Waves,
   Wind,
 } from 'lucide-react';
 import {
@@ -915,6 +916,18 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
                     zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
                   }`}
                 />
+              ) : zenAudio.ambientMode === 'stream' ? (
+                <Waves
+                  className={`w-5 h-5 shrink-0 ${
+                    zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
+                  }`}
+                />
+              ) : zenAudio.ambientMode === 'bamboo' ? (
+                <Wind
+                  className={`w-5 h-5 shrink-0 ${
+                    zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
+                  }`}
+                />
               ) : (
                 <Music
                   className={`w-5 h-5 shrink-0 ${
@@ -933,38 +946,36 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
             <div
               role="radiogroup"
               aria-label="Tipo de sonido ambiente"
-              className="flex items-center gap-1 p-1 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8]"
+              className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8]"
             >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={zenAudio.ambientMode === 'drone'}
-                onClick={() =>
-                  onUpdateZenAudio({ ...zenAudio, ambientMode: 'drone' })
-                }
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  zenAudio.ambientMode === 'drone'
-                    ? 'bg-[#4D7C6F] text-white'
-                    : 'text-[#1F2937] hover:bg-white'
-                }`}
-              >
-                Armonía Zen
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={zenAudio.ambientMode === 'rain'}
-                onClick={() =>
-                  onUpdateZenAudio({ ...zenAudio, ambientMode: 'rain' })
-                }
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  zenAudio.ambientMode === 'rain'
-                    ? 'bg-[#4D7C6F] text-white'
-                    : 'text-[#1F2937] hover:bg-white'
-                }`}
-              >
-                Lluvia suave
-              </button>
+              {(
+                [
+                  { id: 'drone', label: 'Armonía Zen' },
+                  { id: 'rain', label: 'Lluvia suave' },
+                  { id: 'stream', label: 'Arroyo' },
+                  { id: 'bamboo', label: 'Viento en bambú' },
+                ] as const
+              ).map((option) => {
+                const selected = zenAudio.ambientMode === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() =>
+                      onUpdateZenAudio({ ...zenAudio, ambientMode: option.id })
+                    }
+                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-[#4D7C6F] text-white'
+                        : 'text-[#1F2937] hover:bg-white'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

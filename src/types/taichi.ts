@@ -57,7 +57,7 @@ export interface ProgramProgress {
 export interface ZenAudioPreferences {
   bowlEnabled: boolean;
   ambientEnabled: boolean;
-  ambientMode: 'drone' | 'rain';
+  ambientMode: 'drone' | 'rain' | 'stream' | 'bamboo';
 }
 
 export interface PersonalPlan {
