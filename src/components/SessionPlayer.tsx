@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   CloudRain,
+  Headphones,
   Music,
   Pause,
   Play,
@@ -17,7 +18,14 @@ import {
   VolumeX,
   Wind,
 } from 'lucide-react';
-import { PersonalPlan, ProgramType, ZenAudioPreferences } from '../types/taichi';
+import {
+  PersonalPlan,
+  ProgramType,
+  StiffnessLevel,
+  WellnessCheckRecord,
+  WellnessSnapshot,
+  ZenAudioPreferences,
+} from '../types/taichi';
 import { formatClock, formatMinutes } from '../utils/routineEngine';
 import { isSpeechSupported, speakSpanish, stopSpeech } from '../utils/speechGuide';
 import {
@@ -32,6 +40,10 @@ import {
   shareAchievement,
 } from '../utils/shareAchievement';
 import { ExerciseIllustration } from './ExerciseIllustration';
+import {
+  WellnessCheckForm,
+  WellnessComparisonCard,
+} from './WellnessCheckForm';
 
 interface SessionPlayerProps {
   plan: PersonalPlan;
@@ -39,17 +51,24 @@ interface SessionPlayerProps {
   autoStart?: boolean;
   voiceEnabled: boolean;
   onToggleVoice: (enabled: boolean) => void;
+  handsFreeEnabled: boolean;
+  onToggleHandsFree: (enabled: boolean) => void;
+  svgAnimationEnabled: boolean;
+  onToggleSvgAnimation: () => void;
   zenAudio: ZenAudioPreferences;
   onUpdateZenAudio: (next: ZenAudioPreferences) => void;
   onSessionCompleted: (payload: {
     durationSeconds: number;
     exercisesCompleted: number;
   }) => void;
+  onSaveWellnessRecord: (record: WellnessCheckRecord) => void;
   onReturnToPlan: () => void;
   onOpenDiploma?: (program: ProgramType) => void;
   programCompletedCount?: number;
   currentStreak: number;
 }
+
+const TRANSITION_PAUSE_SECONDS = 5;
 
 export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   plan,
@@ -57,9 +76,14 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   autoStart = false,
   voiceEnabled,
   onToggleVoice,
+  handsFreeEnabled,
+  onToggleHandsFree,
+  svgAnimationEnabled,
+  onToggleSvgAnimation,
   zenAudio,
   onUpdateZenAudio,
   onSessionCompleted,
+  onSaveWellnessRecord,
   onReturnToPlan,
   onOpenDiploma,
   programCompletedCount,
@@ -72,7 +96,19 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   const [secondsLeft, setSecondsLeft] = useState(
     exercises[safeInitial]?.plannedDurationSeconds ?? 60
   );
-  const [isPlaying, setIsPlaying] = useState(autoStart);
+  const [transitionSecondsLeft, setTransitionSecondsLeft] = useState<
+    number | null
+  >(null);
+  const [preCheckPending, setPreCheckPending] = useState(true);
+  const [beforeWellness, setBeforeWellness] = useState<
+    WellnessSnapshot | undefined
+  >(undefined);
+  const [afterWellness, setAfterWellness] = useState<WellnessSnapshot | null>(
+    null
+  );
+
+  // Stay paused while optional 3-second pre-session wellness check-in is visible
+  const [isPlaying, setIsPlaying] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
   const [elapsedTotalSeconds, setElapsedTotalSeconds] = useState(0);
   // Continuous 0.2s tick for exact 4s inhale / 4s exhale visual pacemaker
@@ -81,13 +117,19 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
 
   const speechAvailable = isSpeechSupported();
   const webAudioAvailable = isWebAudioSupported();
+  const handsFreeActive = handsFreeEnabled && voiceEnabled && speechAvailable;
+
   const fiveSecWarnedRef = useRef(false);
+  const midpointRemindedRef = useRef(false);
   const spokenIndexRef = useRef<number | null>(null);
   const bowlIndexRef = useRef<number | null>(null);
   const savedCompletionRef = useRef(false);
 
   const currentExercise = exercises[currentIndex];
+  const nextExercise =
+    currentIndex < exercises.length - 1 ? exercises[currentIndex + 1] : null;
   const totalForCurrent = currentExercise?.plannedDurationSeconds ?? 60;
+  const isTransitioning = transitionSecondsLeft !== null;
 
   // Reset if plan or initialIndex changes explicitly
   useEffect(() => {
@@ -96,11 +138,17 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     const idx = Math.min(Math.max(0, initialIndex), exercises.length - 1);
     setCurrentIndex(idx);
     setSecondsLeft(exercises[idx]?.plannedDurationSeconds ?? 60);
-    setIsPlaying(autoStart);
+    setTransitionSecondsLeft(null);
+    setPreCheckPending(true);
+    setBeforeWellness(undefined);
+    setAfterWellness(null);
+    setIsPlaying(false);
     setIsCompleted(false);
     setElapsedTotalSeconds(0);
     setBreathSeconds(0);
+    setShareFeedback(null);
     fiveSecWarnedRef.current = false;
+    midpointRemindedRef.current = false;
     spokenIndexRef.current = null;
     bowlIndexRef.current = null;
     savedCompletionRef.current = false;
@@ -120,7 +168,7 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
 
   // Keep device screen awake via Wake Lock API while playing
   useEffect(() => {
-    if (!isPlaying || isCompleted) {
+    if (!isPlaying || isCompleted || preCheckPending) {
       void releaseScreenWakeLock();
       return;
     }
@@ -138,11 +186,17 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       void releaseScreenWakeLock();
     };
-  }, [isPlaying, isCompleted]);
+  }, [isPlaying, isCompleted, preCheckPending]);
 
   // Manage background Zen ambient sound smoothly while playing
   useEffect(() => {
-    if (isPlaying && !isCompleted && zenAudio.ambientEnabled && webAudioAvailable) {
+    if (
+      isPlaying &&
+      !isCompleted &&
+      !preCheckPending &&
+      zenAudio.ambientEnabled &&
+      webAudioAvailable
+    ) {
       startAmbientSound(zenAudio.ambientMode);
     } else {
       stopAmbientSound();
@@ -150,6 +204,7 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   }, [
     isPlaying,
     isCompleted,
+    preCheckPending,
     zenAudio.ambientEnabled,
     zenAudio.ambientMode,
     webAudioAvailable,
@@ -165,9 +220,9 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     [exercises, voiceEnabled, speechAvailable]
   );
 
-  // Tibetan singing bowl chime + voice on exercise start / change while playing
+  // Tibetan singing bowl chime + voice on exercise start / change while playing (not during transition pause)
   useEffect(() => {
-    if (isPlaying && !isCompleted) {
+    if (isPlaying && !isCompleted && !preCheckPending && !isTransitioning) {
       if (bowlIndexRef.current !== currentIndex) {
         bowlIndexRef.current = currentIndex;
         if (zenAudio.bowlEnabled && webAudioAvailable) {
@@ -182,6 +237,8 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   }, [
     isPlaying,
     isCompleted,
+    preCheckPending,
+    isTransitioning,
     currentIndex,
     speakCurrentExercise,
     zenAudio.bowlEnabled,
@@ -198,6 +255,7 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   // Trigger automatic localStorage save upon completion (exactly once)
   const triggerCompletion = useCallback(() => {
     setIsPlaying(false);
+    setTransitionSecondsLeft(null);
     setIsCompleted(true);
     stopAmbientSound();
     void releaseScreenWakeLock();
@@ -232,9 +290,59 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     webAudioAvailable,
   ]);
 
-  // Countdown 1-second timer with 5-second advance voice alert
+  // Advance directly from transition pause into next exercise
+  const advanceAfterTransition = useCallback(() => {
+    const nextIdx = currentIndex + 1;
+    if (nextIdx >= exercises.length) {
+      triggerCompletion();
+      return;
+    }
+    const nextEx = exercises[nextIdx];
+    setTransitionSecondsLeft(null);
+    setCurrentIndex(nextIdx);
+    setSecondsLeft(nextEx.plannedDurationSeconds);
+    setBreathSeconds(0);
+    fiveSecWarnedRef.current = false;
+    midpointRemindedRef.current = false;
+  }, [currentIndex, exercises, triggerCompletion]);
+
+  // 5-second Hands-Free spoken transition countdown between exercises
   useEffect(() => {
-    if (!isPlaying || isCompleted || !currentExercise) return;
+    if (!isPlaying || isCompleted || preCheckPending || !isTransitioning) return;
+
+    const timer = window.setInterval(() => {
+      setTransitionSecondsLeft((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          advanceAfterTransition();
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [
+    isPlaying,
+    isCompleted,
+    preCheckPending,
+    isTransitioning,
+    advanceAfterTransition,
+  ]);
+
+  // Main exercise countdown 1-second timer with Hands-Free midpoint breath cue & 5s spoken transition
+  useEffect(() => {
+    if (
+      !isPlaying ||
+      isCompleted ||
+      preCheckPending ||
+      isTransitioning ||
+      !currentExercise
+    ) {
+      return;
+    }
+
+    const midpointSecond = Math.floor(totalForCurrent / 2);
 
     const timer = window.setInterval(() => {
       setSecondsLeft((prev) => {
@@ -242,9 +350,20 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
           if (currentIndex < exercises.length - 1) {
             const nextIdx = currentIndex + 1;
             const nextEx = exercises[nextIdx];
+
+            // Hands-Free Mode: insert a serene 5-second spoken transition pause
+            if (handsFreeActive) {
+              setTransitionSecondsLeft(TRANSITION_PAUSE_SECONDS);
+              speakSpanish(
+                `Descansa un momento... El siguiente ejercicio es ${nextEx.name}. Prepárate...`
+              );
+              return 0;
+            }
+
             setCurrentIndex(nextIdx);
             setBreathSeconds(0);
             fiveSecWarnedRef.current = false;
+            midpointRemindedRef.current = false;
             return nextEx.plannedDurationSeconds;
           } else {
             triggerCompletion();
@@ -252,8 +371,21 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
           }
         }
 
-        // Voice warning 5 seconds before switching to next movement
-        if (prev === 6 && !fiveSecWarnedRef.current) {
+        // Hands-Free Mode: gentle breathing reminder right at the midpoint of each exercise
+        if (
+          handsFreeActive &&
+          totalForCurrent >= 30 &&
+          prev === midpointSecond + 1 &&
+          !midpointRemindedRef.current
+        ) {
+          midpointRemindedRef.current = true;
+          speakSpanish(
+            `Recuerda tu respiración: ${currentExercise.breathCue}. Continúa con suavidad.`
+          );
+        }
+
+        // Standard mode (non-hands-free): 5-second advance warning before switch
+        if (!handsFreeActive && prev === 6 && !fiveSecWarnedRef.current) {
           fiveSecWarnedRef.current = true;
           if (voiceEnabled && speechAvailable) {
             if (currentIndex < exercises.length - 1) {
@@ -277,9 +409,13 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   }, [
     isPlaying,
     isCompleted,
+    preCheckPending,
+    isTransitioning,
     currentExercise,
     currentIndex,
     exercises,
+    totalForCurrent,
+    handsFreeActive,
     voiceEnabled,
     speechAvailable,
     triggerCompletion,
@@ -287,12 +423,12 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
 
   // Smooth 4s Inhale / 4s Exhale breathing pacemaker tick
   useEffect(() => {
-    if (!isPlaying || isCompleted) return;
+    if (!isPlaying || isCompleted || preCheckPending) return;
     const interval = window.setInterval(() => {
       setBreathSeconds((prev) => prev + 0.2);
     }, 200);
     return () => window.clearInterval(interval);
-  }, [isPlaying, isCompleted]);
+  }, [isPlaying, isCompleted, preCheckPending]);
 
   const handleTogglePlay = () => {
     if (isPlaying) {
@@ -303,9 +439,18 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     }
   };
 
+  const handleToggleHandsFreeButton = () => {
+    const next = !handsFreeActive;
+    if (next && !voiceEnabled) {
+      onToggleVoice(true);
+    }
+    onToggleHandsFree(next);
+  };
+
   const handleGoTo = (targetIdx: number) => {
     if (targetIdx < 0) return;
     stopSpeech();
+    setTransitionSecondsLeft(null);
     if (targetIdx >= exercises.length) {
       triggerCompletion();
       return;
@@ -314,6 +459,7 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     setSecondsLeft(exercises[targetIdx].plannedDurationSeconds);
     setBreathSeconds(0);
     fiveSecWarnedRef.current = false;
+    midpointRemindedRef.current = false;
     spokenIndexRef.current = null;
     bowlIndexRef.current = null;
   };
@@ -322,15 +468,57 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     stopSpeech();
     setCurrentIndex(0);
     setSecondsLeft(exercises[0]?.plannedDurationSeconds ?? 60);
+    setTransitionSecondsLeft(null);
     setElapsedTotalSeconds(0);
     setBreathSeconds(0);
+    setBeforeWellness(undefined);
+    setAfterWellness(null);
+    setPreCheckPending(false);
     fiveSecWarnedRef.current = false;
+    midpointRemindedRef.current = false;
     spokenIndexRef.current = null;
     bowlIndexRef.current = null;
     savedCompletionRef.current = false;
     setIsCompleted(false);
     setIsPlaying(true);
   };
+
+  const handleCompletePreCheck = (snapshot: WellnessSnapshot) => {
+    setBeforeWellness(snapshot);
+    setPreCheckPending(false);
+    setIsPlaying(true);
+  };
+
+  const handleSkipPreCheck = () => {
+    setBeforeWellness(undefined);
+    setPreCheckPending(false);
+    setIsPlaying(true);
+  };
+
+  const handleSavePostWellness = (snapshot: WellnessSnapshot) => {
+    setAfterWellness(snapshot);
+    onSaveWellnessRecord({
+      id: `wellness-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      planTitle: plan.title,
+      before: beforeWellness,
+      after: snapshot,
+    });
+  };
+
+  // Pre-session optional 3-second wellness check-in
+  if (preCheckPending && !isCompleted) {
+    return (
+      <section aria-label="Chequeo rápido antes de empezar" className="space-y-6">
+        <WellnessCheckForm
+          mode="before"
+          planTitle={plan.title}
+          onSubmit={handleCompletePreCheck}
+          onSkip={handleSkipPreCheck}
+        />
+      </section>
+    );
+  }
 
   // Breathing 4s inhale / 4s exhale math
   const cyclePos = breathSeconds % 8;
@@ -343,11 +531,15 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     ((currentIndex + (1 - secondsLeft / totalForCurrent)) / exercises.length) * 100
   );
 
-  // Circular countdown geometry
+  // Circular countdown geometry (switches cleanly to 5s ring during Hands-Free transition)
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const dashOffset =
-    circumference * (1 - (totalForCurrent > 0 ? secondsLeft / totalForCurrent : 0));
+  const timerFraction = isTransitioning
+    ? (transitionSecondsLeft ?? 0) / TRANSITION_PAUSE_SECONDS
+    : totalForCurrent > 0
+      ? secondsLeft / totalForCurrent
+      : 0;
+  const dashOffset = circumference * (1 - timerFraction);
 
   if (isCompleted) {
     const practicedTotalSeconds = Math.max(
@@ -385,6 +577,10 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
         window.setTimeout(() => setShareFeedback(null), 4500);
       }
     };
+
+    const suggestedPostStiffness = (
+      beforeWellness ? Math.max(1, beforeWellness.stiffness - 1) : 2
+    ) as StiffnessLevel;
 
     return (
       <section
@@ -437,6 +633,21 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
               : 'Tu sesión se ha guardado automáticamente en tu historial local.'}
           </p>
         </div>
+
+        {/* Post-Session Wellness Check-in or Before/After Comparison Card */}
+        {afterWellness ? (
+          <WellnessComparisonCard
+            before={beforeWellness}
+            after={afterWellness}
+          />
+        ) : (
+          <WellnessCheckForm
+            mode="after"
+            initialMood="bien"
+            initialStiffness={suggestedPostStiffness}
+            onSubmit={handleSavePostWellness}
+          />
+        )}
 
         <div className="flex flex-col sm:flex-row flex-wrap justify-center gap-3 pt-2">
           {completedWholeProgram && plan.programContext && onOpenDiploma && (
@@ -495,171 +706,233 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
 
   if (!currentExercise) return null;
 
+  const displayedExercise =
+    isTransitioning && nextExercise ? nextExercise : currentExercise;
+
   return (
     <section aria-labelledby="active-exercise-title" className="space-y-6">
       {/* Top Title Bar */}
       <div className="space-y-1">
         <p className="type-meta font-semibold text-[#4D7C6F] tabular-nums">
-          Ejercicio {currentIndex + 1} de {exercises.length} · {plan.title}
+          {isTransitioning
+            ? `Pausa de transición · Siguiente: ejercicio ${currentIndex + 2} de ${exercises.length}`
+            : `Ejercicio ${currentIndex + 1} de ${exercises.length} · ${plan.title}`}
         </p>
         <h1 id="active-exercise-title" className="type-h2 text-[#1F2937]">
-          {currentExercise.name}
+          {isTransitioning && nextExercise
+            ? `Prepárate: ${nextExercise.name}`
+            : currentExercise.name}
         </h1>
       </div>
 
-      {/* Audio & Zen Sound Controls Bar (Voice + Tibetan Bowl + Ambient Sound) */}
-      <div
-        role="group"
-        aria-label="Controles de voz y sonido zen"
-        className="bg-white border border-[#E5E0D8] rounded-2xl p-4 flex flex-wrap items-center gap-2.5"
-      >
-        {/* Voice Guidance Switch */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={voiceEnabled}
-          disabled={!speechAvailable}
-          onClick={() => onToggleVoice(!voiceEnabled)}
-          className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-            voiceEnabled && speechAvailable
-              ? 'bg-[#EEF4F1] border-[#4D7C6F] text-[#1F2937]'
-              : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4B5563]'
-          }`}
+      {/* Audio, Hands-Free & Zen Sound Controls Bar */}
+      <div className="bg-white border border-[#E5E0D8] rounded-2xl p-4 space-y-3">
+        <div
+          role="group"
+          aria-label="Controles de voz, modo manos libres y sonido zen"
+          className="flex flex-wrap items-center gap-2.5"
         >
-          {voiceEnabled && speechAvailable ? (
-            <Volume2 className="w-5 h-5 text-[#4D7C6F] shrink-0" />
-          ) : (
-            <VolumeX className="w-5 h-5 text-[#4B5563] shrink-0" />
+          {/* Prominent Hands-Free / Voice-Only Switch */}
+          {speechAvailable && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={handsFreeActive}
+              onClick={handleToggleHandsFreeButton}
+              className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                handsFreeActive
+                  ? 'bg-[#4D7C6F] border-[#4D7C6F] text-white'
+                  : 'bg-[#FAF8F5] border-[#C6D8D1] text-[#1F2937] hover:bg-[#EEF4F1]'
+              }`}
+            >
+              <Headphones className="w-5 h-5 shrink-0" />
+              <span>
+                Modo Manos Libres: {handsFreeActive ? 'Activo' : 'Desactivado'}
+              </span>
+            </button>
           )}
-          <span>
-            {speechAvailable
-              ? voiceEnabled
-                ? 'Voz guiada: Activada'
-                : 'Voz guiada: Silenciada'
-              : 'Voz no compatible'}
-          </span>
-        </button>
 
-        {speechAvailable && (
-          <button
-            type="button"
-            onClick={() => {
-              if (!voiceEnabled) onToggleVoice(true);
-              speakCurrentExercise(currentIndex);
-            }}
-            className="min-h-[48px] px-4 py-2 rounded-xl border border-[#E5E0D8] bg-white hover:bg-[#FAF8F5] text-[#1F2937] font-semibold text-[15px] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            Repetir voz
-          </button>
-        )}
-
-        {/* Tibetan Bowl (Gentle Gong) Switch */}
-        {webAudioAvailable && (
+          {/* Voice Guidance Switch */}
           <button
             type="button"
             role="switch"
-            aria-checked={zenAudio.bowlEnabled}
-            onClick={() => {
-              const nextEnabled = !zenAudio.bowlEnabled;
-              onUpdateZenAudio({ ...zenAudio, bowlEnabled: nextEnabled });
-              if (nextEnabled) {
-                playTibetanBowl('start');
-              }
-            }}
-            className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-              zenAudio.bowlEnabled
+            aria-checked={voiceEnabled}
+            disabled={!speechAvailable}
+            onClick={() => onToggleVoice(!voiceEnabled)}
+            className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+              voiceEnabled && speechAvailable
                 ? 'bg-[#EEF4F1] border-[#4D7C6F] text-[#1F2937]'
                 : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4B5563]'
             }`}
           >
-            {zenAudio.bowlEnabled ? (
-              <Bell className="w-5 h-5 text-[#4D7C6F] shrink-0" />
+            {voiceEnabled && speechAvailable ? (
+              <Volume2 className="w-5 h-5 text-[#4D7C6F] shrink-0" />
             ) : (
-              <BellOff className="w-5 h-5 text-[#4B5563] shrink-0" />
+              <VolumeX className="w-5 h-5 text-[#4B5563] shrink-0" />
             )}
             <span>
-              Cuenco Tibetano: {zenAudio.bowlEnabled ? 'Activado' : 'Silenciado'}
+              {speechAvailable
+                ? voiceEnabled
+                  ? 'Voz guiada: Activada'
+                  : 'Voz guiada: Silenciada'
+                : 'Voz no compatible'}
             </span>
           </button>
-        )}
 
-        {/* Ambient Zen Sound Switch */}
-        {webAudioAvailable && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={zenAudio.ambientEnabled}
-            onClick={() =>
-              onUpdateZenAudio({
-                ...zenAudio,
-                ambientEnabled: !zenAudio.ambientEnabled,
-              })
-            }
-            className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-              zenAudio.ambientEnabled
-                ? 'bg-[#EEF4F1] border-[#4D7C6F] text-[#1F2937]'
-                : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4B5563]'
-            }`}
-          >
-            {zenAudio.ambientMode === 'rain' ? (
-              <CloudRain
-                className={`w-5 h-5 shrink-0 ${
-                  zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
-                }`}
-              />
-            ) : (
-              <Music
-                className={`w-5 h-5 shrink-0 ${
-                  zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
-                }`}
-              />
-            )}
-            <span>
-              Sonido ambiente: {zenAudio.ambientEnabled ? 'Activado' : 'Silenciado'}
-            </span>
-          </button>
-        )}
-
-        {/* Soundscape texture selector when ambient sound is active */}
-        {webAudioAvailable && zenAudio.ambientEnabled && (
-          <div
-            role="radiogroup"
-            aria-label="Tipo de sonido ambiente"
-            className="flex items-center gap-1 p-1 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8]"
-          >
+          {speechAvailable && (
             <button
               type="button"
-              role="radio"
-              aria-checked={zenAudio.ambientMode === 'drone'}
-              onClick={() =>
-                onUpdateZenAudio({ ...zenAudio, ambientMode: 'drone' })
-              }
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                zenAudio.ambientMode === 'drone'
-                  ? 'bg-[#4D7C6F] text-white'
-                  : 'text-[#1F2937] hover:bg-white'
-              }`}
+              onClick={() => {
+                if (!voiceEnabled) onToggleVoice(true);
+                speakCurrentExercise(currentIndex);
+              }}
+              className="min-h-[48px] px-4 py-2 rounded-xl border border-[#E5E0D8] bg-white hover:bg-[#FAF8F5] text-[#1F2937] font-semibold text-[15px] transition-colors whitespace-nowrap cursor-pointer"
             >
-              Armonía Zen
+              Repetir voz
             </button>
+          )}
+
+          {/* Tibetan Bowl (Gentle Gong) Switch */}
+          {webAudioAvailable && (
             <button
               type="button"
-              role="radio"
-              aria-checked={zenAudio.ambientMode === 'rain'}
-              onClick={() =>
-                onUpdateZenAudio({ ...zenAudio, ambientMode: 'rain' })
-              }
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                zenAudio.ambientMode === 'rain'
-                  ? 'bg-[#4D7C6F] text-white'
-                  : 'text-[#1F2937] hover:bg-white'
+              role="switch"
+              aria-checked={zenAudio.bowlEnabled}
+              onClick={() => {
+                const nextEnabled = !zenAudio.bowlEnabled;
+                onUpdateZenAudio({ ...zenAudio, bowlEnabled: nextEnabled });
+                if (nextEnabled) {
+                  playTibetanBowl('start');
+                }
+              }}
+              className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                zenAudio.bowlEnabled
+                  ? 'bg-[#EEF4F1] border-[#4D7C6F] text-[#1F2937]'
+                  : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4B5563]'
               }`}
             >
-              Lluvia suave
+              {zenAudio.bowlEnabled ? (
+                <Bell className="w-5 h-5 text-[#4D7C6F] shrink-0" />
+              ) : (
+                <BellOff className="w-5 h-5 text-[#4B5563] shrink-0" />
+              )}
+              <span>
+                Cuenco Tibetano: {zenAudio.bowlEnabled ? 'Activado' : 'Silenciado'}
+              </span>
             </button>
-          </div>
+          )}
+
+          {/* Ambient Zen Sound Switch */}
+          {webAudioAvailable && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={zenAudio.ambientEnabled}
+              onClick={() =>
+                onUpdateZenAudio({
+                  ...zenAudio,
+                  ambientEnabled: !zenAudio.ambientEnabled,
+                })
+              }
+              className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                zenAudio.ambientEnabled
+                  ? 'bg-[#EEF4F1] border-[#4D7C6F] text-[#1F2937]'
+                  : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4B5563]'
+              }`}
+            >
+              {zenAudio.ambientMode === 'rain' ? (
+                <CloudRain
+                  className={`w-5 h-5 shrink-0 ${
+                    zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
+                  }`}
+                />
+              ) : (
+                <Music
+                  className={`w-5 h-5 shrink-0 ${
+                    zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
+                  }`}
+                />
+              )}
+              <span>
+                Sonido ambiente: {zenAudio.ambientEnabled ? 'Activado' : 'Silenciado'}
+              </span>
+            </button>
+          )}
+
+          {/* Soundscape texture selector when ambient sound is active */}
+          {webAudioAvailable && zenAudio.ambientEnabled && (
+            <div
+              role="radiogroup"
+              aria-label="Tipo de sonido ambiente"
+              className="flex items-center gap-1 p-1 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8]"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={zenAudio.ambientMode === 'drone'}
+                onClick={() =>
+                  onUpdateZenAudio({ ...zenAudio, ambientMode: 'drone' })
+                }
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  zenAudio.ambientMode === 'drone'
+                    ? 'bg-[#4D7C6F] text-white'
+                    : 'text-[#1F2937] hover:bg-white'
+                }`}
+              >
+                Armonía Zen
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={zenAudio.ambientMode === 'rain'}
+                onClick={() =>
+                  onUpdateZenAudio({ ...zenAudio, ambientMode: 'rain' })
+                }
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  zenAudio.ambientMode === 'rain'
+                    ? 'bg-[#4D7C6F] text-white'
+                    : 'text-[#1F2937] hover:bg-white'
+                }`}
+              >
+                Lluvia suave
+              </button>
+            </div>
+          )}
+        </div>
+
+        {handsFreeActive && (
+          <p className="text-[14px] text-[#4B5563]">
+            Modo Solo Voz activo: puedes cerrar los ojos o dejar el dispositivo a un
+            lado. La voz te avisará en la pausa de 5 segundos entre ejercicios y te
+            recordará la respiración a mitad de cada movimiento.
+          </p>
         )}
       </div>
+
+      {/* Serene 5-second Hands-Free Transition Banner */}
+      {isTransitioning && nextExercise && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-[#FBF1ED] border border-[#EBD5CC] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <p className="type-meta font-semibold text-[#A34E36] tabular-nums">
+              Descansa un momento · Siguiente en {transitionSecondsLeft} s
+            </p>
+            <p className="type-lead font-semibold text-[#1F2937]">
+              Prepárate para: {nextExercise.name}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={advanceAfterTransition}
+            className="min-h-[48px] px-5 py-2.5 rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold type-meta transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Empezar ya
+          </button>
+        </div>
+      )}
 
       {/* Full Session Progress Bar */}
       <div className="space-y-1.5">
@@ -686,11 +959,16 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Left/Center Visual Stage: Large Centered Illustration + Breathing Pacemaker + Circular Timer */}
         <div className="lg:col-span-6 bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-8 flex flex-col items-center space-y-6">
-          {/* Large Centered SVG Illustration */}
-          <div className="w-56 h-56 sm:w-64 sm:h-64 mx-auto">
+          {/* Large Centered SVG Illustration with living 8s breathing cycle + discreet pause toggle */}
+          <div className="w-56 sm:w-64 mx-auto">
             <ExerciseIllustration
-              svgPose={currentExercise.svgPose}
-              title={currentExercise.name}
+              svgPose={displayedExercise.svgPose}
+              title={displayedExercise.name}
+              className="w-56 h-56 sm:w-64 sm:h-64"
+              animate={true}
+              paused={!svgAnimationEnabled || !isPlaying}
+              showPauseToggle={true}
+              onTogglePause={onToggleSvgAnimation}
             />
           </div>
 
@@ -713,14 +991,16 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
             </div>
             <div className="space-y-1">
               <p className="type-h3 text-[#1F2937]">
-                {isPlaying
-                  ? isInhaling
-                    ? 'Inhala… (4 seg)'
-                    : 'Exhala… (4 seg)'
-                  : 'Respiración pausada'}
+                {isTransitioning
+                  ? 'Respira hondo y descansa'
+                  : isPlaying
+                    ? isInhaling
+                      ? 'Inhala… (4 seg)'
+                      : 'Exhala… (4 seg)'
+                    : 'Respiración pausada'}
               </p>
               <p className="type-meta text-[#4B5563]">
-                {currentExercise.breathCue}
+                {displayedExercise.breathCue}
               </p>
             </div>
           </div>
@@ -746,7 +1026,11 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
                   cy="75"
                   r={radius}
                   fill="none"
-                  stroke={secondsLeft <= 5 && isPlaying ? '#C26D53' : '#4D7C6F'}
+                  stroke={
+                    isTransitioning || (secondsLeft <= 5 && isPlaying)
+                      ? '#C26D53'
+                      : '#4D7C6F'
+                  }
                   strokeWidth="10"
                   strokeLinecap="round"
                   strokeDasharray={circumference}
@@ -756,14 +1040,18 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                 <span className="font-display text-3xl font-semibold text-[#1F2937] tabular-nums">
-                  {formatClock(secondsLeft)}
+                  {isTransitioning
+                    ? `0:0${transitionSecondsLeft ?? 0}`
+                    : formatClock(secondsLeft)}
                 </span>
                 <span className="text-[13px] font-medium text-[#4B5563]">
-                  {secondsLeft <= 5 && isPlaying
-                    ? 'Cambiando…'
-                    : isPlaying
-                      ? 'Restante'
-                      : 'En pausa'}
+                  {isTransitioning
+                    ? 'Transición'
+                    : secondsLeft <= 5 && isPlaying
+                      ? 'Cambiando…'
+                      : isPlaying
+                        ? 'Restante'
+                        : 'En pausa'}
                 </span>
               </div>
             </div>
@@ -793,8 +1081,10 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  disabled={currentIndex === 0}
-                  onClick={() => handleGoTo(currentIndex - 1)}
+                  disabled={currentIndex === 0 && !isTransitioning}
+                  onClick={() =>
+                    handleGoTo(isTransitioning ? currentIndex : currentIndex - 1)
+                  }
                   className="min-h-[52px] px-4 py-3 rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-meta transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <SkipBack className="w-5 h-5 shrink-0" />
@@ -824,13 +1114,15 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
             <p className="type-meta font-semibold text-[#A34E36]">
               Beneficio principal
             </p>
-            <p className="type-lead text-[#1F2937]">{currentExercise.benefit}</p>
+            <p className="type-lead text-[#1F2937]">
+              {displayedExercise.benefit}
+            </p>
           </div>
 
           <div className="space-y-4">
             <h2 className="type-h3 text-[#1F2937]">Cómo hacerlo paso a paso</h2>
             <ol className="space-y-3.5">
-              {currentExercise.steps.map((stepText, idx) => (
+              {displayedExercise.steps.map((stepText, idx) => (
                 <li
                   key={idx}
                   className="flex items-start gap-4 p-4 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8]"
@@ -844,14 +1136,12 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
             </ol>
           </div>
 
-          {currentIndex < exercises.length - 1 && (
+          {!isTransitioning && nextExercise && (
             <div className="p-4 rounded-xl bg-[#FBF1ED] border border-[#EBD5CC] space-y-1">
               <p className="type-meta font-semibold text-[#A34E36]">
                 A continuación
               </p>
-              <p className="type-body text-[#1F2937]">
-                {exercises[currentIndex + 1].name}
-              </p>
+              <p className="type-body text-[#1F2937]">{nextExercise.name}</p>
             </div>
           )}
         </div>

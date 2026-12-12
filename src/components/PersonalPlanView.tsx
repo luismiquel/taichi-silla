@@ -11,9 +11,14 @@ import {
 } from 'lucide-react';
 import {
   CompletedSession,
+  CustomRoutine,
+  DailyReminderPreference,
+  Exercise,
+  ExpressKitId,
   PersonalPlan,
   ProgramProgress,
   ProgramType,
+  WellnessCheckRecord,
 } from '../types/taichi';
 import { CATEGORY_META_MAP } from '../utils/categoriesMeta';
 import {
@@ -27,12 +32,26 @@ import { calculateProgressStats } from '../utils/storage';
 import { ExerciseIllustration } from './ExerciseIllustration';
 import { GuidedProgramsSection } from './GuidedProgramsSection';
 import { BackupSection } from './BackupSection';
+import { ExpressKitSection } from './ExpressKitSection';
+import { WellnessEvolutionCard } from './WellnessEvolutionCard';
+import { CustomRoutinesSection } from './CustomRoutinesSection';
+import { DailyReminderCard } from './DailyReminderCard';
 
 interface PersonalPlanViewProps {
   plan: PersonalPlan;
   sessions: CompletedSession[];
+  wellnessRecords: WellnessCheckRecord[];
+  customRoutines: CustomRoutine[];
+  dailyReminder: DailyReminderPreference;
+  svgAnimationEnabled: boolean;
   programProgress: ProgramProgress;
   onStartRoutine: (startIndex?: number) => void;
+  onSelectExpressKit: (kitId: ExpressKitId) => void;
+  onStartCustomRoutine: (routine: CustomRoutine, exercises: Exercise[]) => void;
+  onPrintCustomRoutine: (routine: CustomRoutine, exercises: Exercise[]) => void;
+  onDeleteCustomRoutine: (routineId: string) => void;
+  onOpenLibraryBuilder: () => void;
+  onUpdateDailyReminder: (next: DailyReminderPreference) => void;
   onChangePreferences: () => void;
   onClearHistory: () => void;
   onSelectProgram: (program: ProgramType) => void;
@@ -46,8 +65,18 @@ interface PersonalPlanViewProps {
 export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
   plan,
   sessions,
+  wellnessRecords,
+  customRoutines,
+  dailyReminder,
+  svgAnimationEnabled,
   programProgress,
   onStartRoutine,
+  onSelectExpressKit,
+  onStartCustomRoutine,
+  onPrintCustomRoutine,
+  onDeleteCustomRoutine,
+  onOpenLibraryBuilder,
+  onUpdateDailyReminder,
   onChangePreferences,
   onClearHistory,
   onSelectProgram,
@@ -82,6 +111,9 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
 
   return (
     <section aria-labelledby="plan-title" className="space-y-10">
+      {/* 3-Minute Express Relief Kit (Immediate access at top of Mi Plan) */}
+      <ExpressKitSection onSelectExpressKit={onSelectExpressKit} />
+
       {/* Main Plan Card */}
       <div className="bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-8 lg:p-10 space-y-8">
         <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
@@ -200,6 +232,9 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Wellness Before/After Evolution Mini Bar Chart */}
+        <WellnessEvolutionCard records={wellnessRecords} />
       </div>
 
       {/* 7-Day & 21-Day Progressive Guided Programs Section */}
@@ -209,6 +244,21 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
         onStartProgramDay={onStartProgramDay}
         onToggleMarkDay={onToggleMarkDay}
         onOpenDiploma={onOpenDiploma}
+      />
+
+      {/* User-Created Custom Routines ("Mis Rutinas Creadas") */}
+      <CustomRoutinesSection
+        routines={customRoutines}
+        onStartRoutine={onStartCustomRoutine}
+        onPrintRoutine={onPrintCustomRoutine}
+        onDeleteRoutine={onDeleteCustomRoutine}
+        onOpenLibraryBuilder={onOpenLibraryBuilder}
+      />
+
+      {/* Daily Practice Reminder + .ics Calendar Export */}
+      <DailyReminderCard
+        reminder={dailyReminder}
+        onUpdateReminder={onUpdateDailyReminder}
       />
 
       {/* Ordered Sequence of Exercises */}
@@ -235,6 +285,7 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
                     <ExerciseIllustration
                       svgPose={exercise.svgPose}
                       title={exercise.name}
+                      paused={!svgAnimationEnabled}
                     />
                   </div>
 

@@ -32,6 +32,25 @@
   </head>
   <body class="bg-[#FAF8F5] text-[#1F2937] antialiased selection:bg-[#DFECE7] selection:text-[#1F2937]">
     <div id="root"></div>
+    <script>
+      if ('caches' in window && !sessionStorage.getItem('taichi_sw_v2_cleaned')) {
+        caches.has('taichi-silla-v1').then(function (hasOld) {
+          if (!hasOld) return;
+          sessionStorage.setItem('taichi_sw_v2_cleaned', '1');
+          var tasks = [caches.delete('taichi-silla-v1')];
+          if ('serviceWorker' in navigator) {
+            tasks.push(
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all(regs.map(function (r) { return r.unregister(); }));
+              })
+            );
+          }
+          Promise.all(tasks).finally(function () {
+            window.location.reload();
+          });
+        }).catch(function () {});
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

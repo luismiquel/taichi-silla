@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Heart,
   LayoutGrid,
+  ListPlus,
   Play,
   Plus,
   Search,
@@ -23,9 +26,14 @@ import { ExerciseIllustration } from './ExerciseIllustration';
 
 interface ExerciseLibraryProps {
   favoriteIds: string[];
+  customRoutinesCount: number;
+  initialOpenBuilder?: boolean;
+  svgAnimationEnabled: boolean;
   onToggleFavorite: (exerciseId: string) => void;
   onPracticeSingle: (exercise: Exercise) => void;
   onPracticeFavorites: (exercises: Exercise[]) => void;
+  onSaveCustomRoutine: (name: string, exerciseIds: string[]) => void;
+  onGoToMyPlan: () => void;
 }
 
 type CategoryFilter = 'todos' | Category;
@@ -43,9 +51,14 @@ const GOAL_FILTERS: { value: GoalFilter; label: string }[] = [
 
 export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
   favoriteIds,
+  customRoutinesCount,
+  initialOpenBuilder = false,
+  svgAnimationEnabled,
   onToggleFavorite,
   onPracticeSingle,
   onPracticeFavorites,
+  onSaveCustomRoutine,
+  onGoToMyPlan,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('todos');
   const [selectedGoal, setSelectedGoal] = useState<GoalFilter>('todos');
@@ -54,20 +67,86 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
 
+  // Custom Routine Builder ("Crear rutina propia": 3 to 10 exercises)
+  const [builderOpen, setBuilderOpen] = useState<boolean>(initialOpenBuilder);
+  const [builderIds, setBuilderIds] = useState<string[]>([]);
+  const [routineName, setRoutineName] = useState<string>('');
+  const [builderMessage, setBuilderMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialOpenBuilder) {
+      setBuilderOpen(true);
+    }
+  }, [initialOpenBuilder]);
+
+  const exercisesById = useMemo(
+    () => new Map(EXERCISES.map((ex) => [ex.id, ex])),
+    []
+  );
+
   const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const builderSet = useMemo(() => new Set(builderIds), [builderIds]);
+
+  const builderExercises = useMemo(
+    () =>
+      builderIds
+        .map((id) => exercisesById.get(id))
+        .filter((ex): ex is Exercise => Boolean(ex)),
+    [builderIds, exercisesById]
+  );
+
+  const builderTotalSeconds = useMemo(
+    () => builderExercises.reduce((sum, ex) => sum + ex.durationSeconds, 0),
+    [builderExercises]
+  );
 
   // Preserve the user's chosen selection order for "Mi Secuencia"
   const favoriteExercises = useMemo(() => {
-    const byId = new Map(EXERCISES.map((ex) => [ex.id, ex]));
     return favoriteIds
-      .map((id) => byId.get(id))
+      .map((id) => exercisesById.get(id))
       .filter((ex): ex is Exercise => Boolean(ex));
-  }, [favoriteIds]);
+  }, [favoriteIds, exercisesById]);
 
   const favoriteTotalSeconds = useMemo(
     () => favoriteExercises.reduce((sum, ex) => sum + ex.durationSeconds, 0),
     [favoriteExercises]
   );
+
+  const handleToggleBuilderExercise = (exerciseId: string) => {
+    setBuilderMessage(null);
+    setBuilderOpen(true);
+    setBuilderIds((prev) => {
+      if (prev.includes(exerciseId)) {
+        return prev.filter((id) => id !== exerciseId);
+      }
+      if (prev.length >= 10) {
+        setBuilderMessage(
+          'Has alcanzado el máximo de 10 ejercicios por rutina. Quita uno si deseas cambiarlo.'
+        );
+        return prev;
+      }
+      return [...prev, exerciseId];
+    });
+  };
+
+  const handleSaveBuilder = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = routineName.trim();
+    if (builderIds.length < 3) {
+      setBuilderMessage('Selecciona al menos 3 ejercicios para guardar tu rutina.');
+      return;
+    }
+    if (!trimmed) {
+      setBuilderMessage('Escribe un nombre para identificar tu rutina.');
+      return;
+    }
+    onSaveCustomRoutine(trimmed, builderIds);
+    setBuilderIds([]);
+    setRoutineName('');
+    setBuilderMessage(
+      `¡Rutina «${trimmed}» guardada! Ya puedes iniciarla o imprimirla desde Mi Plan.`
+    );
+  };
 
   // Reset pagination whenever active filters or search text change
   useEffect(() => {
@@ -201,6 +280,27 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
+            aria-expanded={builderOpen}
+            onClick={() => {
+              setBuilderMessage(null);
+              setBuilderOpen((prev) => !prev);
+            }}
+            className={`min-h-[50px] px-4 py-2.5 rounded-xl border-2 font-semibold text-[16px] transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer tabular-nums ${
+              builderOpen
+                ? 'bg-[#4D7C6F] border-[#4D7C6F] text-white'
+                : 'bg-[#EEF4F1] border-[#C6D8D1] text-[#1F2937] hover:bg-[#DFECE7]'
+            }`}
+          >
+            <ListPlus className="w-5 h-5 shrink-0" />
+            <span>
+              {builderOpen
+                ? `Creando rutina (${builderIds.length}/10)`
+                : `Crear rutina propia${customRoutinesCount > 0 ? ` (${customRoutinesCount})` : ''}`}
+            </span>
+          </button>
+
+          <button
+            type="button"
             aria-pressed={onlyFavorites}
             onClick={() => setOnlyFavorites((prev) => !prev)}
             className={`min-h-[50px] px-4 py-2.5 rounded-xl border-2 font-semibold text-[16px] transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer tabular-nums ${
@@ -230,6 +330,133 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Custom Routine Builder Panel ("Crear rutina propia" — 3 to 10 exercises) */}
+      {builderOpen && (
+        <form
+          onSubmit={handleSaveBuilder}
+          aria-labelledby="builder-panel-title"
+          className="bg-white border-2 border-[#4D7C6F] rounded-2xl p-5 sm:p-6 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="type-meta font-semibold text-[#4D7C6F] tabular-nums">
+                Constructor de rutinas · {builderIds.length} de 10 ejercicios
+                seleccionados (mínimo 3)
+                {builderTotalSeconds > 0 &&
+                  ` · ${formatMinutes(builderTotalSeconds)}`}
+              </p>
+              <h2 id="builder-panel-title" className="type-h3 text-[#1F2937]">
+                Crea tu rutina personalizada con nombre
+              </h2>
+              <p className="type-meta text-[#4B5563]">
+                Pulsa el botón <strong>«+»</strong> en las tarjetas de abajo para
+                añadir entre 3 y 10 movimientos de cualquiera de las 8 categorías.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBuilderOpen(false)}
+              aria-label="Cerrar constructor de rutinas"
+              className="self-start min-h-[44px] px-3.5 py-2 rounded-xl border border-[#E5E0D8] bg-[#FAF8F5] hover:bg-[#EEF4F1] text-[#1F2937] font-semibold text-[15px] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              <span>Cerrar</span>
+            </button>
+          </div>
+
+          {builderExercises.length > 0 && (
+            <ol className="flex flex-wrap gap-2">
+              {builderExercises.map((ex, idx) => (
+                <li
+                  key={ex.id}
+                  className="inline-flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl bg-[#EEF4F1] border border-[#C6D8D1] text-[15px] text-[#1F2937]"
+                >
+                  <span className="font-semibold text-[#4D7C6F] tabular-nums">
+                    {idx + 1}.
+                  </span>
+                  <span className="font-medium max-w-[220px] truncate">
+                    {ex.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleBuilderExercise(ex.id)}
+                    aria-label={`Quitar ${ex.name} de la rutina`}
+                    className="w-7 h-7 rounded-lg hover:bg-white text-[#4B5563] hover:text-[#A34E36] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+            <div className="flex-1 space-y-1.5">
+              <label
+                htmlFor="custom-routine-name"
+                className="block type-meta font-semibold text-[#1F2937]"
+              >
+                Nombre de tu rutina
+              </label>
+              <input
+                id="custom-routine-name"
+                type="text"
+                maxLength={60}
+                value={routineName}
+                onChange={(e) => setRoutineName(e.target.value)}
+                placeholder="Ej. Mi rutina de mañana o Espalda sin tensión"
+                className="w-full min-h-[52px] px-4 py-3 rounded-xl border border-[#D8D2C7] bg-[#FAF8F5] text-[#1F2937] placeholder:text-[#6B7280] type-body focus:bg-white focus:border-[#4D7C6F]"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2.5 shrink-0">
+              <button
+                type="submit"
+                disabled={builderIds.length < 3 || routineName.trim().length === 0}
+                className="min-h-[52px] px-6 py-3 rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold type-meta transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                Guardar en Mis Rutinas
+              </button>
+
+              {builderIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBuilderIds([]);
+                    setBuilderMessage(null);
+                  }}
+                  className="min-h-[52px] px-4 py-3 rounded-xl border border-[#E5E0D8] bg-[#FAF8F5] hover:bg-[#FBF1ED] text-[#4B5563] font-semibold type-meta whitespace-nowrap cursor-pointer"
+                >
+                  Vaciar lista
+                </button>
+              )}
+            </div>
+          </div>
+
+          {builderMessage && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="p-4 rounded-xl bg-[#EEF4F1] border border-[#C6D8D1] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 text-[#1F2937]">
+                <CheckCircle2 className="w-5 h-5 text-[#4D7C6F] shrink-0 mt-0.5" />
+                <p className="type-meta font-semibold">{builderMessage}</p>
+              </div>
+              {builderMessage.startsWith('¡Rutina') && (
+                <button
+                  type="button"
+                  onClick={onGoToMyPlan}
+                  className="self-start sm:self-center min-h-[44px] px-4 py-2 rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold text-[15px] whitespace-nowrap cursor-pointer"
+                >
+                  Ver en Mi Plan
+                </button>
+              )}
+            </div>
+          )}
+        </form>
+      )}
 
       {/* Search Bar, 8-Category Selector & Goal Filters */}
       <div className="bg-white border border-[#E5E0D8] rounded-2xl p-5 sm:p-6 space-y-5">
@@ -410,6 +637,7 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
             {visibleExercises.map((exercise) => {
               const isOpen = expandedId === exercise.id;
               const isFavorite = favoriteSet.has(exercise.id);
+              const inBuilder = builderSet.has(exercise.id);
               const isMetabolic =
                 exercise.goal === 'metabolismo' ||
                 exercise.category === 'cardioMetabolismo';
@@ -417,13 +645,16 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
               return (
                 <article
                   key={exercise.id}
-                  className="bg-white border border-[#E5E0D8] rounded-2xl overflow-hidden flex flex-col justify-between"
+                  className={`bg-white border rounded-2xl overflow-hidden flex flex-col justify-between ${
+                    inBuilder ? 'border-2 border-[#4D7C6F]' : 'border-[#E5E0D8]'
+                  }`}
                 >
                   <div className="p-5 sm:p-6 flex flex-col sm:flex-row gap-5">
                     <div className="w-28 h-28 shrink-0 mx-auto sm:mx-0">
                       <ExerciseIllustration
                         svgPose={exercise.svgPose}
                         title={exercise.name}
+                        paused={!svgAnimationEnabled}
                       />
                     </div>
 
@@ -453,28 +684,57 @@ export const ExerciseLibrary: React.FC<ExerciseLibraryProps> = ({
                           <span>{formatClock(exercise.durationSeconds)}</span>
                         </div>
 
-                        <button
-                          type="button"
-                          aria-pressed={isFavorite}
-                          aria-label={
-                            isFavorite
-                              ? `Quitar ${exercise.name} de favoritos`
-                              : `Guardar ${exercise.name} en favoritos`
-                          }
-                          title={
-                            isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'
-                          }
-                          onClick={() => onToggleFavorite(exercise.id)}
-                          className={`min-h-[48px] min-w-[48px] -mt-1.5 -mr-1.5 rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                            isFavorite
-                              ? 'bg-[#FBF1ED] border-[#C26D53] text-[#C26D53]'
-                              : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#6B7280] hover:text-[#C26D53] hover:border-[#EBD5CC]'
-                          }`}
-                        >
-                          <Heart
-                            className={`w-5 h-5 ${isFavorite ? 'fill-current' : ''}`}
-                          />
-                        </button>
+                        <div className="flex items-center gap-1.5 -mt-1.5 -mr-1.5 shrink-0">
+                          <button
+                            type="button"
+                            aria-pressed={inBuilder}
+                            aria-label={
+                              inBuilder
+                                ? `Quitar ${exercise.name} de mi rutina personalizada`
+                                : `Añadir ${exercise.name} a mi rutina personalizada`
+                            }
+                            title={
+                              inBuilder
+                                ? 'Quitar de mi rutina'
+                                : 'Añadir a rutina propia (+)'
+                            }
+                            onClick={() => handleToggleBuilderExercise(exercise.id)}
+                            className={`min-h-[48px] min-w-[48px] rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                              inBuilder
+                                ? 'bg-[#4D7C6F] border-[#4D7C6F] text-white'
+                                : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4D7C6F] hover:bg-[#EEF4F1] hover:border-[#4D7C6F]'
+                            }`}
+                          >
+                            {inBuilder ? (
+                              <Check className="w-5 h-5" strokeWidth={2.6} />
+                            ) : (
+                              <Plus className="w-5 h-5" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-pressed={isFavorite}
+                            aria-label={
+                              isFavorite
+                                ? `Quitar ${exercise.name} de favoritos`
+                                : `Guardar ${exercise.name} en favoritos`
+                            }
+                            title={
+                              isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'
+                            }
+                            onClick={() => onToggleFavorite(exercise.id)}
+                            className={`min-h-[48px] min-w-[48px] rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                              isFavorite
+                                ? 'bg-[#FBF1ED] border-[#C26D53] text-[#C26D53]'
+                                : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#6B7280] hover:text-[#C26D53] hover:border-[#EBD5CC]'
+                            }`}
+                          >
+                            <Heart
+                              className={`w-5 h-5 ${isFavorite ? 'fill-current' : ''}`}
+                            />
+                          </button>
+                        </div>
                       </div>
 
                       <h2 className="type-h3 text-[#1F2937]">{exercise.name}</h2>

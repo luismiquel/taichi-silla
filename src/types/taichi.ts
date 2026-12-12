@@ -81,3 +81,38 @@ export interface CompletedSession {
 }
 
 export type ActiveTab = 'plan' | 'sesion' | 'biblioteca' | 'guia';
+
+export type ExpressKitId =
+  | 'cuello-hombros'
+  | 'energia-matinal'
+  | 'calmar-mente'
+  | 'circulacion-piernas';
+
+export type WellnessMood = 'tenso' | 'cansado' | 'bien';
+
+export type StiffnessLevel = 1 | 2 | 3 | 4 | 5;
+
+export interface WellnessSnapshot {
+  mood: WellnessMood;
+  stiffness: StiffnessLevel;
+}
+
+export interface WellnessCheckRecord {
+  id: string;
+  timestamp: string;
+  planTitle: string;
+  before?: WellnessSnapshot;
+  after: WellnessSnapshot;
+}
+
+export interface CustomRoutine {
+  id: string;
+  name: string;
+  exerciseIds: string[];
+  createdAt: string;
+}
+
+export interface DailyReminderPreference {
+  time: string; // HH:MM
+  inAppEnabled: boolean;
+}

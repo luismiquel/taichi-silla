@@ -1,9 +1,15 @@
 import {
   CompletedSession,
+  CustomRoutine,
+  DailyReminderPreference,
   PersonalPlan,
   ProgramProgress,
+  StiffnessLevel,
   TextSizePreference,
   VisualTheme,
+  WellnessCheckRecord,
+  WellnessMood,
+  WellnessSnapshot,
   ZenAudioPreferences,
 } from '../types/taichi';
 import { VALID_CATEGORY_IDS } from './categoriesMeta';
@@ -14,9 +20,14 @@ const KEYS = {
   TEXT_SIZE: 'taichi_silla_text_size_v3',
   THEME: 'taichi_silla_theme_v1',
   VOICE_ENABLED: 'taichi_silla_voice_enabled_v3',
+  HANDS_FREE: 'taichi_silla_hands_free_v1',
   ZEN_AUDIO: 'taichi_silla_zen_audio_v1',
   FAVORITES: 'taichi_silla_favorites_v1',
   PROGRAM: 'taichi_silla_program_v1',
+  WELLNESS: 'taichi_silla_wellness_v1',
+  CUSTOM_ROUTINES: 'taichi_silla_custom_routines_v1',
+  DAILY_REMINDER: 'taichi_silla_daily_reminder_v1',
+  SVG_ANIMATION: 'taichi_silla_svg_animation_v1',
 };
 
 export function loadSavedPlan(): PersonalPlan | null {
@@ -112,6 +123,25 @@ export function loadVoicePreference(): boolean {
 export function saveVoicePreference(enabled: boolean): void {
   try {
     localStorage.setItem(KEYS.VOICE_ENABLED, String(enabled));
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadHandsFreePreference(voiceEnabledDefault = true): boolean {
+  try {
+    const raw = localStorage.getItem(KEYS.HANDS_FREE);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return voiceEnabledDefault;
+  } catch {
+    return voiceEnabledDefault;
+  }
+}
+
+export function saveHandsFreePreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(KEYS.HANDS_FREE, String(enabled));
   } catch {
     // Ignore
   }
@@ -305,6 +335,176 @@ export function saveThemePreference(theme: VisualTheme): void {
   }
 }
 
+function isValidMood(value: unknown): value is WellnessMood {
+  return value === 'tenso' || value === 'cansado' || value === 'bien';
+}
+
+function isValidStiffness(value: unknown): value is StiffnessLevel {
+  return (
+    value === 1 || value === 2 || value === 3 || value === 4 || value === 5
+  );
+}
+
+function sanitizeWellnessSnapshot(candidate: unknown): WellnessSnapshot | undefined {
+  if (!candidate || typeof candidate !== 'object') return undefined;
+  const s = candidate as Partial<WellnessSnapshot>;
+  if (isValidMood(s.mood) && isValidStiffness(s.stiffness)) {
+    return { mood: s.mood, stiffness: s.stiffness };
+  }
+  return undefined;
+}
+
+function sanitizeWellnessRecords(candidate: unknown): WellnessCheckRecord[] {
+  if (!Array.isArray(candidate)) return [];
+  const clean: WellnessCheckRecord[] = [];
+  for (const item of candidate) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<WellnessCheckRecord>;
+    const after = sanitizeWellnessSnapshot(rec.after);
+    if (
+      typeof rec.id === 'string' &&
+      typeof rec.timestamp === 'string' &&
+      typeof rec.planTitle === 'string' &&
+      after
+    ) {
+      clean.push({
+        id: rec.id,
+        timestamp: rec.timestamp,
+        planTitle: rec.planTitle,
+        before: sanitizeWellnessSnapshot(rec.before),
+        after,
+      });
+    }
+  }
+  return clean;
+}
+
+export function loadWellnessRecords(): WellnessCheckRecord[] {
+  try {
+    const raw = localStorage.getItem(KEYS.WELLNESS);
+    if (!raw) return [];
+    return sanitizeWellnessRecords(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function saveWellnessRecord(
+  record: WellnessCheckRecord
+): WellnessCheckRecord[] {
+  const existing = loadWellnessRecords();
+  const updated = [record, ...existing].slice(0, 60);
+  try {
+    localStorage.setItem(KEYS.WELLNESS, JSON.stringify(updated));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return updated;
+}
+
+function sanitizeCustomRoutines(candidate: unknown): CustomRoutine[] {
+  if (!Array.isArray(candidate)) return [];
+  const clean: CustomRoutine[] = [];
+  for (const item of candidate) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Partial<CustomRoutine>;
+    if (
+      typeof r.id === 'string' &&
+      typeof r.name === 'string' &&
+      r.name.trim().length > 0 &&
+      Array.isArray(r.exerciseIds)
+    ) {
+      const validIds = r.exerciseIds.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0
+      );
+      if (validIds.length >= 3) {
+        clean.push({
+          id: r.id,
+          name: r.name.trim(),
+          exerciseIds: validIds.slice(0, 10),
+          createdAt:
+            typeof r.createdAt === 'string'
+              ? r.createdAt
+              : new Date().toISOString(),
+        });
+      }
+    }
+  }
+  return clean;
+}
+
+export function loadCustomRoutines(): CustomRoutine[] {
+  try {
+    const raw = localStorage.getItem(KEYS.CUSTOM_ROUTINES);
+    if (!raw) return [];
+    return sanitizeCustomRoutines(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomRoutines(routines: CustomRoutine[]): void {
+  try {
+    localStorage.setItem(KEYS.CUSTOM_ROUTINES, JSON.stringify(routines));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+const DEFAULT_DAILY_REMINDER: DailyReminderPreference = {
+  time: '10:00',
+  inAppEnabled: false,
+};
+
+function sanitizeDailyReminder(candidate: unknown): DailyReminderPreference {
+  if (!candidate || typeof candidate !== 'object') {
+    return { ...DEFAULT_DAILY_REMINDER };
+  }
+  const r = candidate as Partial<DailyReminderPreference>;
+  const timeValid =
+    typeof r.time === 'string' && /^\d{2}:\d{2}$/.test(r.time);
+  return {
+    time: timeValid ? r.time! : '10:00',
+    inAppEnabled: typeof r.inAppEnabled === 'boolean' ? r.inAppEnabled : false,
+  };
+}
+
+export function loadDailyReminder(): DailyReminderPreference {
+  try {
+    const raw = localStorage.getItem(KEYS.DAILY_REMINDER);
+    if (!raw) return { ...DEFAULT_DAILY_REMINDER };
+    return sanitizeDailyReminder(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_DAILY_REMINDER };
+  }
+}
+
+export function saveDailyReminder(pref: DailyReminderPreference): void {
+  try {
+    localStorage.setItem(KEYS.DAILY_REMINDER, JSON.stringify(pref));
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadSvgAnimationPreference(): boolean {
+  try {
+    const raw = localStorage.getItem(KEYS.SVG_ANIMATION);
+    if (raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveSvgAnimationPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(KEYS.SVG_ANIMATION, String(enabled));
+  } catch {
+    // Ignore
+  }
+}
+
 export interface ProgressBackupData {
   plan: PersonalPlan | null;
   favoriteIds: string[];
@@ -313,7 +513,11 @@ export interface ProgressBackupData {
   textSize: TextSizePreference;
   theme: VisualTheme;
   voiceEnabled: boolean;
+  handsFreeEnabled: boolean;
   zenAudio: ZenAudioPreferences;
+  wellnessRecords: WellnessCheckRecord[];
+  customRoutines: CustomRoutine[];
+  dailyReminder: DailyReminderPreference;
 }
 
 export interface ProgressBackupFile {
@@ -470,6 +674,15 @@ export function parseProgressBackupFile(rawText: string): ProgressBackupData {
   const voiceEnabled =
     typeof source.voiceEnabled === 'boolean' ? source.voiceEnabled : true;
 
+  const handsFreeEnabled =
+    typeof source.handsFreeEnabled === 'boolean'
+      ? source.handsFreeEnabled
+      : voiceEnabled;
+
+  const wellnessRecords = sanitizeWellnessRecords(source.wellnessRecords);
+  const customRoutines = sanitizeCustomRoutines(source.customRoutines);
+  const dailyReminder = sanitizeDailyReminder(source.dailyReminder);
+
   const rawZen =
     source.zenAudio && typeof source.zenAudio === 'object'
       ? (source.zenAudio as Partial<ZenAudioPreferences>)
@@ -490,7 +703,11 @@ export function parseProgressBackupFile(rawText: string): ProgressBackupData {
     textSize,
     theme,
     voiceEnabled,
+    handsFreeEnabled,
     zenAudio,
+    wellnessRecords,
+    customRoutines,
+    dailyReminder,
   };
 }
 
@@ -507,7 +724,11 @@ export function persistRestoredBackup(data: ProgressBackupData): void {
     localStorage.setItem(KEYS.TEXT_SIZE, data.textSize);
     localStorage.setItem(KEYS.THEME, data.theme);
     localStorage.setItem(KEYS.VOICE_ENABLED, String(data.voiceEnabled));
+    localStorage.setItem(KEYS.HANDS_FREE, String(data.handsFreeEnabled));
     localStorage.setItem(KEYS.ZEN_AUDIO, JSON.stringify(data.zenAudio));
+    localStorage.setItem(KEYS.WELLNESS, JSON.stringify(data.wellnessRecords));
+    localStorage.setItem(KEYS.CUSTOM_ROUTINES, JSON.stringify(data.customRoutines));
+    localStorage.setItem(KEYS.DAILY_REMINDER, JSON.stringify(data.dailyReminder));
   } catch {
     // Ignore storage quota errors
   }

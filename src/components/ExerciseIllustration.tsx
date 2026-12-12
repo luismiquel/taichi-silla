@@ -1,20 +1,39 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Pause, Play } from 'lucide-react';
 
 interface ExerciseIllustrationProps {
   svgPose: string;
   title: string;
   className?: string;
+  animate?: boolean;
+  paused?: boolean;
+  showPauseToggle?: boolean;
+  onTogglePause?: () => void;
 }
 
 /**
- * Clean vector seated Chair Tai Chi illustrations with terracotta (#C26D53) directional arrows.
- * Supports all 12 Bloque 1 poses plus clean extensible poses for future blocks.
+ * Clean vector seated Chair Tai Chi illustrations with terracotta (#C26D53) directional arrows
+ * and a gentle 8-second (4s inhale / 4s exhale) living breathing CSS animation.
  */
 export const ExerciseIllustration: React.FC<ExerciseIllustrationProps> = ({
   svgPose,
   title,
   className = 'w-full h-full',
+  animate = true,
+  paused,
+  showPauseToggle = false,
+  onTogglePause,
 }) => {
+  const [internalPaused, setInternalPaused] = useState(false);
+  const isPaused = paused !== undefined ? paused : internalPaused;
+
+  const handleToggle = () => {
+    if (onTogglePause) {
+      onTogglePause();
+    } else {
+      setInternalPaused((prev) => !prev);
+    }
+  };
   const chairWood = '#B8A99A';
   const ink = '#1F2937';
   const sageFill = '#DFECE7';
@@ -820,19 +839,55 @@ export const ExerciseIllustration: React.FC<ExerciseIllustrationProps> = ({
     }
   };
 
-  return (
+  const svgClasses = [
+    className,
+    animate ? 'taichi-svg-animated' : '',
+    animate && isPaused ? 'taichi-svg-paused' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const svgNode = (
     <svg
       viewBox="0 0 200 200"
       role="img"
       aria-label={`Ilustración de postura sentada: ${title}`}
-      className={className}
+      className={svgClasses}
     >
       <circle cx="100" cy="100" r="88" fill="#F3EFE8" />
       <circle cx="100" cy="100" r="76" fill="#FAF8F5" stroke="#E5E0D8" strokeWidth="1.5" />
       {renderChair()}
       {renderLegs()}
-      {renderHeadAndTorso()}
-      {renderPose()}
+      <g className="taichi-svg-torso">{renderHeadAndTorso()}</g>
+      <g className="taichi-svg-pose">{renderPose()}</g>
     </svg>
+  );
+
+  if (!showPauseToggle) {
+    return svgNode;
+  }
+
+  return (
+    <div className="w-full flex flex-col items-center gap-2.5">
+      {svgNode}
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-pressed={isPaused}
+        className="no-print min-h-[40px] px-3.5 py-1.5 rounded-xl border border-[#E5E0D8] bg-[#FAF8F5] hover:bg-[#EEF4F1] text-[#4B5563] hover:text-[#1F2937] text-[13px] font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+      >
+        {isPaused ? (
+          <>
+            <Play className="w-3.5 h-3.5 text-[#4D7C6F]" />
+            <span>Reanudar animación</span>
+          </>
+        ) : (
+          <>
+            <Pause className="w-3.5 h-3.5 text-[#4D7C6F]" />
+            <span>Pausar animación</span>
+          </>
+        )}
+      </button>
+    </div>
   );
 };

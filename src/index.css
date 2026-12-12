@@ -118,6 +118,60 @@ html[data-text-size="xlarge"] {
   line-height: 1.25;
 }
 
+/* Living 8-second (4s inhale / 4s exhale) breathing animation for Chair Tai Chi SVGs */
+@keyframes taichi-breathe-pose {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-2.8px) scale(1.024);
+  }
+}
+
+@keyframes taichi-breathe-torso {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-1.2px) scaleY(1.018);
+  }
+}
+
+@keyframes taichi-arrow-flow {
+  0%, 100% {
+    opacity: 0.62;
+    transform: translateY(0px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-1.6px);
+  }
+}
+
+.taichi-svg-animated .taichi-svg-pose {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: taichi-breathe-pose 8s ease-in-out infinite;
+}
+
+.taichi-svg-animated .taichi-svg-torso {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: taichi-breathe-torso 8s ease-in-out infinite;
+}
+
+.taichi-svg-animated [stroke="#C26D53"] {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: taichi-arrow-flow 8s ease-in-out infinite;
+}
+
+.taichi-svg-paused .taichi-svg-pose,
+.taichi-svg-paused .taichi-svg-torso,
+.taichi-svg-paused [stroke="#C26D53"] {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -180,6 +234,15 @@ html[data-text-size="xlarge"] {
     page-break-inside: avoid;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  /* When printing a Custom Routine from "Mis Rutinas Creadas", print only that routine */
+  body.printing-custom-routine-active .app-main-content {
+    display: none !important;
+  }
+
+  body.printing-custom-routine-active .custom-routine-print-root {
+    display: block !important;
   }
 }
 
@@ -432,5 +495,10 @@ html[data-text-size="xlarge"] {
 
   html[data-theme="contraste"] svg circle[stroke="#C26D53"] {
     stroke: #FFFFFF !important;
+  }
+
+  html[data-theme="contraste"] .wellness-bar-before {
+    background-color: #FFFFFF !important;
+    border-color: #FFFFFF !important;
   }
 }

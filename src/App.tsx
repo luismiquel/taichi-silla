@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Bell,
   BookOpen,
   Compass,
   Contrast,
@@ -8,41 +9,62 @@ import {
   Play,
   PlayCircle,
   Sun,
+  X,
 } from 'lucide-react';
 import {
   ActiveTab,
   CompletedSession,
+  CustomRoutine,
+  DailyReminderPreference,
   Exercise,
+  ExpressKitId,
   PersonalPlan,
   ProgramProgress,
   ProgramType,
   QuizAnswers,
   TextSizePreference,
   VisualTheme,
+  WellnessCheckRecord,
   ZenAudioPreferences,
 } from './types/taichi';
-import { generatePersonalPlan } from './utils/routineEngine';
+import {
+  formatClock,
+  formatMinutes,
+  generatePersonalPlan,
+} from './utils/routineEngine';
+import { buildExpressRoutinePlan } from './utils/expressRoutines';
+import { parseTimeHHMM } from './utils/calendarIcs';
 import {
   calculateProgressStats,
   clearCompletedSessions,
   downloadProgressBackupFile,
   loadCompletedSessions,
+  loadCustomRoutines,
+  loadDailyReminder,
   loadFavoriteIds,
+  loadHandsFreePreference,
   loadProgramProgress,
   loadSavedPlan,
+  loadSvgAnimationPreference,
   loadTextSizePreference,
   loadThemePreference,
   loadVoicePreference,
+  loadWellnessRecords,
   loadZenAudioPreferences,
   parseProgressBackupFile,
   persistRestoredBackup,
   saveCompletedSession,
+  saveCustomRoutines,
+  saveDailyReminder,
   saveFavoriteIds,
+  saveHandsFreePreference,
   savePersonalPlan,
   saveProgramProgress,
+  saveSvgAnimationPreference,
   saveTextSizePreference,
   saveThemePreference,
   saveVoicePreference,
+  saveWellnessRecord,
   saveZenAudioPreferences,
 } from './utils/storage';
 import { stopSpeech } from './utils/speechGuide';
@@ -56,6 +78,10 @@ import { EssentialGuide } from './components/EssentialGuide';
 import { ProgramDiplomaModal } from './components/ProgramDiplomaModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { BackupSection } from './components/BackupSection';
+import { ExpressKitSection } from './components/ExpressKitSection';
+import { CustomRoutinesSection } from './components/CustomRoutinesSection';
+import { DailyReminderCard } from './components/DailyReminderCard';
+import { ExerciseIllustration } from './components/ExerciseIllustration';
 
 const TEXT_SIZE_OPTIONS: {
   value: TextSizePreference;
@@ -105,6 +131,9 @@ export default function App() {
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() =>
     loadVoicePreference()
   );
+  const [handsFreeEnabled, setHandsFreeEnabled] = useState<boolean>(() =>
+    loadHandsFreePreference(loadVoicePreference())
+  );
   const [zenAudio, setZenAudio] = useState<ZenAudioPreferences>(() =>
     loadZenAudioPreferences()
   );
@@ -114,12 +143,34 @@ export default function App() {
   const [programProgress, setProgramProgress] = useState<ProgramProgress>(() =>
     loadProgramProgress()
   );
+  const [wellnessRecords, setWellnessRecords] = useState<WellnessCheckRecord[]>(
+    () => loadWellnessRecords()
+  );
+  const [customRoutines, setCustomRoutines] = useState<CustomRoutine[]>(() =>
+    loadCustomRoutines()
+  );
+  const [dailyReminder, setDailyReminder] = useState<DailyReminderPreference>(
+    () => loadDailyReminder()
+  );
+  const [svgAnimationEnabled, setSvgAnimationEnabled] = useState<boolean>(() =>
+    loadSvgAnimationPreference()
+  );
+  const [openLibraryBuilder, setOpenLibraryBuilder] = useState(false);
+  const [reminderDismissed, setReminderDismissed] = useState(false);
+  const [nowMinutesOfDay, setNowMinutesOfDay] = useState<number>(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
+  const [printingCustomRoutine, setPrintingCustomRoutine] = useState<{
+    routine: CustomRoutine;
+    exercises: Exercise[];
+  } | null>(null);
   const [diplomaProgram, setDiplomaProgram] = useState<ProgramType | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('plan');
   const [isEditingQuiz, setIsEditingQuiz] = useState(false);
 
-  // Active player state: saved personal plan, program day, favorites sequence, or single exercise
+  // Active player state: saved personal plan, express kit, custom routine, program day, favorites sequence, or single exercise
   const [activePlayerPlan, setActivePlayerPlan] = useState<PersonalPlan | null>(null);
   const [sessionStartIndex, setSessionStartIndex] = useState(0);
   const [sessionAutoStart, setSessionAutoStart] = useState(false);
@@ -138,6 +189,38 @@ export default function App() {
     }
   }, [theme]);
 
+  // Keep local minute clock fresh for in-app daily reminder banner
+  useEffect(() => {
+    const tick = () => {
+      const now = new Date();
+      setNowMinutesOfDay(now.getHours() * 60 + now.getMinutes());
+    };
+    const id = window.setInterval(tick, 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Print clean custom routine sheet when user clicks "Imprimir" on a custom routine
+  useEffect(() => {
+    if (!printingCustomRoutine) return;
+    document.body.classList.add('printing-custom-routine-active');
+
+    const cleanup = () => {
+      document.body.classList.remove('printing-custom-routine-active');
+      setPrintingCustomRoutine(null);
+    };
+
+    window.addEventListener('afterprint', cleanup);
+    const printTimer = window.setTimeout(() => {
+      window.print();
+    }, 120);
+
+    return () => {
+      window.clearTimeout(printTimer);
+      window.removeEventListener('afterprint', cleanup);
+      document.body.classList.remove('printing-custom-routine-active');
+    };
+  }, [printingCustomRoutine]);
+
   const handleCycleTheme = () => {
     setTheme((prev) => {
       const idx = THEME_CYCLE.indexOf(prev);
@@ -154,7 +237,11 @@ export default function App() {
       textSize,
       theme,
       voiceEnabled,
+      handsFreeEnabled,
       zenAudio,
+      wellnessRecords,
+      customRoutines,
+      dailyReminder,
     });
   };
 
@@ -172,7 +259,11 @@ export default function App() {
       setTextSize(restored.textSize);
       setTheme(restored.theme);
       setVoiceEnabled(restored.voiceEnabled);
+      setHandsFreeEnabled(restored.handsFreeEnabled);
       setZenAudio(restored.zenAudio);
+      setWellnessRecords(restored.wellnessRecords);
+      setCustomRoutines(restored.customRoutines);
+      setDailyReminder(restored.dailyReminder);
       setIsEditingQuiz(false);
 
       const sessionLabel =
@@ -202,6 +293,94 @@ export default function App() {
   const handleToggleVoice = (enabled: boolean) => {
     setVoiceEnabled(enabled);
     saveVoicePreference(enabled);
+  };
+
+  const handleToggleHandsFree = (enabled: boolean) => {
+    setHandsFreeEnabled(enabled);
+    saveHandsFreePreference(enabled);
+  };
+
+  const handleToggleSvgAnimation = () => {
+    setSvgAnimationEnabled((prev) => {
+      const next = !prev;
+      saveSvgAnimationPreference(next);
+      return next;
+    });
+  };
+
+  const handleSaveWellnessRecord = (record: WellnessCheckRecord) => {
+    const updated = saveWellnessRecord(record);
+    setWellnessRecords(updated);
+  };
+
+  const handleSaveCustomRoutine = (name: string, exerciseIds: string[]) => {
+    const newRoutine: CustomRoutine = {
+      id: `custom-${Date.now()}`,
+      name,
+      exerciseIds,
+      createdAt: new Date().toISOString(),
+    };
+    setCustomRoutines((prev) => {
+      const updated = [newRoutine, ...prev];
+      saveCustomRoutines(updated);
+      return updated;
+    });
+  };
+
+  const handleDeleteCustomRoutine = (routineId: string) => {
+    setCustomRoutines((prev) => {
+      const updated = prev.filter((item) => item.id !== routineId);
+      saveCustomRoutines(updated);
+      return updated;
+    });
+  };
+
+  const handleStartCustomRoutine = (
+    routine: CustomRoutine,
+    exercises: Exercise[]
+  ) => {
+    if (exercises.length === 0) return;
+    const plannedExercises = exercises.map((ex) => ({
+      ...ex,
+      plannedDurationSeconds: ex.durationSeconds,
+    }));
+    const totalDurationSeconds = plannedExercises.reduce(
+      (sum, ex) => sum + ex.plannedDurationSeconds,
+      0
+    );
+    const customPlan: PersonalPlan = {
+      id: `custom-play-${routine.id}-${Date.now()}`,
+      createdAt: routine.createdAt,
+      answers: {
+        mobility: exercises[0].level,
+        goal: exercises[0].goal,
+        duration:
+          totalDurationSeconds >= 720 ? 15 : totalDurationSeconds >= 420 ? 10 : 5,
+      },
+      title: routine.name,
+      totalDurationSeconds,
+      exercises: plannedExercises,
+    };
+    setActivePlayerPlan(customPlan);
+    setSessionStartIndex(0);
+    setSessionAutoStart(true);
+    setActiveTab('sesion');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUpdateDailyReminder = (next: DailyReminderPreference) => {
+    setDailyReminder(next);
+    saveDailyReminder(next);
+    setReminderDismissed(false);
+  };
+
+  const handleStartExpressKit = (kitId: ExpressKitId) => {
+    const expressPlan = buildExpressRoutinePlan(kitId);
+    setActivePlayerPlan(expressPlan);
+    setSessionStartIndex(0);
+    setSessionAutoStart(true);
+    setActiveTab('sesion');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleUpdateZenAudio = (next: ZenAudioPreferences) => {
@@ -564,9 +743,74 @@ export default function App() {
         id="contenido-principal"
         className="app-main-content flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 pb-24 md:pb-16"
       >
+        {/* In-App Daily Practice Reminder Banner (shows after preferred time if not practiced today) */}
+        {(() => {
+          const { hours, minutes } = parseTimeHHMM(dailyReminder.time);
+          const reminderMinuteOfDay = hours * 60 + minutes;
+          const shouldShowInAppReminder =
+            dailyReminder.inAppEnabled &&
+            !progressStats.practicedToday &&
+            !reminderDismissed &&
+            activeTab !== 'sesion' &&
+            nowMinutesOfDay >= reminderMinuteOfDay;
+
+          if (!shouldShowInAppReminder) return null;
+
+          return (
+            <div
+              role="region"
+              aria-label="Recordatorio de práctica diaria"
+              className="no-print mb-8 bg-[#FBF1ED] border border-[#EBD5CC] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-white border border-[#EBD5CC] text-[#C26D53] flex items-center justify-center shrink-0">
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div className="space-y-0.5">
+                  <p className="type-meta font-semibold text-[#A34E36] tabular-nums">
+                    Recordatorio diario · {dailyReminder.time}
+                  </p>
+                  <p className="type-body font-semibold text-[#1F2937]">
+                    Es buen momento para tu sesión de Tai Chi en silla de hoy.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (plan) {
+                      handleStartRoutine(0);
+                    } else {
+                      handleStartExpressKit('cuello-hombros');
+                    }
+                  }}
+                  className="min-h-[48px] px-5 py-2.5 rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold type-meta transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Practicar ahora</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReminderDismissed(true)}
+                  aria-label="Ocultar recordatorio por ahora"
+                  className="min-h-[48px] px-3.5 py-2.5 rounded-xl border border-[#EBD5CC] bg-white hover:bg-[#FAF8F5] text-[#4B5563] font-semibold type-meta inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                  <span>Ahora no</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {activeTab === 'plan' &&
           (!plan || isEditingQuiz ? (
             <div className="space-y-10">
+              {!isEditingQuiz && (
+                <ExpressKitSection onSelectExpressKit={handleStartExpressKit} />
+              )}
               <OnboardingQuiz
                 initialAnswers={plan?.answers}
                 isEditing={Boolean(plan && isEditingQuiz)}
@@ -574,18 +818,51 @@ export default function App() {
                 onCancelEdit={() => setIsEditingQuiz(false)}
               />
               {!plan && (
-                <BackupSection
-                  onExportBackup={handleExportBackup}
-                  onRestoreBackup={handleRestoreBackup}
-                />
+                <>
+                  <CustomRoutinesSection
+                    routines={customRoutines}
+                    onStartRoutine={handleStartCustomRoutine}
+                    onPrintRoutine={(routine, exercises) =>
+                      setPrintingCustomRoutine({ routine, exercises })
+                    }
+                    onDeleteRoutine={handleDeleteCustomRoutine}
+                    onOpenLibraryBuilder={() => {
+                      setOpenLibraryBuilder(true);
+                      handleTabChange('biblioteca');
+                    }}
+                  />
+                  <DailyReminderCard
+                    reminder={dailyReminder}
+                    onUpdateReminder={handleUpdateDailyReminder}
+                  />
+                  <BackupSection
+                    onExportBackup={handleExportBackup}
+                    onRestoreBackup={handleRestoreBackup}
+                  />
+                </>
               )}
             </div>
           ) : (
             <PersonalPlanView
               plan={plan}
               sessions={sessions}
+              wellnessRecords={wellnessRecords}
+              customRoutines={customRoutines}
+              dailyReminder={dailyReminder}
+              svgAnimationEnabled={svgAnimationEnabled}
               programProgress={programProgress}
               onStartRoutine={handleStartRoutine}
+              onSelectExpressKit={handleStartExpressKit}
+              onStartCustomRoutine={handleStartCustomRoutine}
+              onPrintCustomRoutine={(routine, exercises) =>
+                setPrintingCustomRoutine({ routine, exercises })
+              }
+              onDeleteCustomRoutine={handleDeleteCustomRoutine}
+              onOpenLibraryBuilder={() => {
+                setOpenLibraryBuilder(true);
+                handleTabChange('biblioteca');
+              }}
+              onUpdateDailyReminder={handleUpdateDailyReminder}
               onChangePreferences={() => {
                 setIsEditingQuiz(true);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -608,9 +885,14 @@ export default function App() {
               autoStart={sessionAutoStart}
               voiceEnabled={voiceEnabled}
               onToggleVoice={handleToggleVoice}
+              handsFreeEnabled={handsFreeEnabled}
+              onToggleHandsFree={handleToggleHandsFree}
+              svgAnimationEnabled={svgAnimationEnabled}
+              onToggleSvgAnimation={handleToggleSvgAnimation}
               zenAudio={zenAudio}
               onUpdateZenAudio={handleUpdateZenAudio}
               onSessionCompleted={handleSessionCompleted}
+              onSaveWellnessRecord={handleSaveWellnessRecord}
               onReturnToPlan={() => {
                 setActivePlayerPlan(plan);
                 handleTabChange('plan');
@@ -657,14 +939,78 @@ export default function App() {
         {activeTab === 'biblioteca' && (
           <ExerciseLibrary
             favoriteIds={favoriteIds}
+            customRoutinesCount={customRoutines.length}
+            initialOpenBuilder={openLibraryBuilder}
+            svgAnimationEnabled={svgAnimationEnabled}
             onToggleFavorite={handleToggleFavorite}
             onPracticeSingle={handlePracticeSingleExercise}
             onPracticeFavorites={handlePracticeFavorites}
+            onSaveCustomRoutine={handleSaveCustomRoutine}
+            onGoToMyPlan={() => {
+              setOpenLibraryBuilder(false);
+              handleTabChange('plan');
+            }}
           />
         )}
 
         {activeTab === 'guia' && <EssentialGuide />}
       </main>
+
+      {/* Dedicated Printable Sheet for Custom Routines ("Mis Rutinas Creadas") */}
+      {printingCustomRoutine && (
+        <div className="custom-routine-print-root hidden p-6 space-y-6 bg-white text-[#111827]">
+          <div className="border-b border-[#D1D5DB] pb-4 space-y-1">
+            <p className="text-sm font-semibold text-[#4D7C6F]">
+              Tai Chi en Silla · Rutina Personalizada
+            </p>
+            <h1 className="font-display text-3xl font-semibold">
+              {printingCustomRoutine.routine.name}
+            </h1>
+            <p className="text-base text-[#4B5563]">
+              {printingCustomRoutine.exercises.length} ejercicios · Duración
+              estimada:{' '}
+              {formatMinutes(
+                printingCustomRoutine.exercises.reduce(
+                  (sum, ex) => sum + ex.durationSeconds,
+                  0
+                )
+              )}
+            </p>
+          </div>
+
+          <ol className="space-y-4">
+            {printingCustomRoutine.exercises.map((ex, idx) => (
+              <li
+                key={`print-${ex.id}`}
+                className="print-break-inside-avoid border border-[#D1D5DB] rounded-xl p-4 flex gap-4 items-start"
+              >
+                <div className="w-24 h-24 shrink-0">
+                  <ExerciseIllustration
+                    svgPose={ex.svgPose}
+                    title={ex.name}
+                    animate={false}
+                  />
+                </div>
+                <div className="flex-1 space-y-2">
+                  <h2 className="font-display text-xl font-semibold">
+                    {String(idx + 1).padStart(2, '0')}. {ex.name} (
+                    {formatClock(ex.durationSeconds)})
+                  </h2>
+                  <p className="text-sm text-[#374151]">{ex.benefit}</p>
+                  <ol className="list-decimal list-inside text-sm space-y-1">
+                    {ex.steps.map((step, sIdx) => (
+                      <li key={sIdx}>{step}</li>
+                    ))}
+                  </ol>
+                  <p className="text-sm font-semibold text-[#4D7C6F]">
+                    Respiración: {ex.breathCue}.
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
 
       {/* Quiet Editorial Footer */}
       <footer className="border-t border-[#E5E0D8] bg-[#F4F1EA] py-7 mb-16 md:mb-0">
