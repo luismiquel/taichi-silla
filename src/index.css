@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+:root {
+  --bg-canvas: #FAF8F5;
+  --bg-surface: #FFFFFF;
+  --bg-sage-soft: #EEF4F1;
+  --bg-terracotta-soft: #FBF1ED;
+  --border-subtle: #E5E0D8;
+  --border-sage: #C6D8D1;
+  --ink-primary: #1F2937;
+  --ink-secondary: #4B5563;
+  --accent-sage: #4D7C6F;
+  --accent-sage-hover: #3D655A;
+  --accent-terracotta: #C26D53;
+  --accent-terracotta-ink: #A34E36;
+
+  /* Scalable accessible type scale (Normal: min 18px base) */
+  --fs-body: 1.125rem;      /* 18px */
+  --fs-body-sm: 1rem;       /* 16px */
+  --fs-lead: 1.25rem;       /* 20px */
+  --fs-h3: 1.375rem;        /* 22px */
+  --fs-h2: 1.875rem;        /* 30px */
+  --fs-h1: clamp(2.125rem, 3.8vw, 3.15rem);
+  --fs-btn: 1.0625rem;      /* 17px */
+}
+
+html[data-text-size="large"] {
+  --fs-body: 1.3125rem;     /* 21px */
+  --fs-body-sm: 1.15625rem; /* 18.5px */
+  --fs-lead: 1.4375rem;     /* 23px */
+  --fs-h3: 1.5625rem;       /* 25px */
+  --fs-h2: 2.125rem;        /* 34px */
+  --fs-h1: clamp(2.375rem, 4.2vw, 3.45rem);
+  --fs-btn: 1.1875rem;      /* 19px */
+}
+
+html[data-text-size="xlarge"] {
+  --fs-body: 1.5rem;        /* 24px */
+  --fs-body-sm: 1.28125rem; /* 20.5px */
+  --fs-lead: 1.625rem;      /* 26px */
+  --fs-h3: 1.75rem;         /* 28px */
+  --fs-h2: 2.375rem;        /* 38px */
+  --fs-h1: clamp(2.625rem, 4.5vw, 3.7rem);
+  --fs-btn: 1.28125rem;     /* 20.5px */
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--ink-primary);
+    background-color: var(--bg-canvas);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-size: var(--fs-body);
+    line-height: 1.62;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  *:focus-visible {
+    outline: 3px solid var(--accent-sage);
+    outline-offset: 2px;
+  }
+}
+
+.type-h1 {
+  font-family: var(--font-display);
+  font-size: var(--fs-h1);
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+.type-h2 {
+  font-family: var(--font-display);
+  font-size: var(--fs-h2);
+  line-height: 1.24;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+
+.type-h3 {
+  font-family: var(--font-display);
+  font-size: var(--fs-h3);
+  line-height: 1.32;
+  font-weight: 600;
+}
+
+.type-lead {
+  font-size: var(--fs-lead);
+  line-height: 1.56;
+}
+
+.type-body {
+  font-size: var(--fs-body);
+  line-height: 1.62;
+}
+
+.type-meta {
+  font-size: var(--fs-body-sm);
+  line-height: 1.5;
+}
+
+.type-btn {
+  font-size: var(--fs-btn);
+  line-height: 1.25;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean, senior-readable print stylesheet for "Imprimir rutina" */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #111827 !important;
+    font-size: 13pt !important;
+  }
+
+  header,
+  footer,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-show-steps {
+    display: block !important;
+  }
+
+  /* When the Diploma modal is open, print only the Diploma cleanly */
+  body.printing-diploma-active .app-main-content {
+    display: none !important;
+  }
+
+  body.printing-diploma-active .diploma-print-root {
+    position: static !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+  }
+
+  body.printing-diploma-active .diploma-print-root > div {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+
+  body.printing-diploma-active .diploma-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

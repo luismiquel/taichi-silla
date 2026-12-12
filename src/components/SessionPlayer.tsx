@@ -1,0 +1,803 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Award,
+  Bell,
+  BellOff,
+  CheckCircle2,
+  CloudRain,
+  Music,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  Wind,
+} from 'lucide-react';
+import { PersonalPlan, ProgramType, ZenAudioPreferences } from '../types/taichi';
+import { formatClock, formatMinutes } from '../utils/routineEngine';
+import { isSpeechSupported, speakSpanish, stopSpeech } from '../utils/speechGuide';
+import {
+  isWebAudioSupported,
+  playTibetanBowl,
+  startAmbientSound,
+  stopAmbientSound,
+} from '../utils/zenAudio';
+import { releaseScreenWakeLock, requestScreenWakeLock } from '../utils/wakeLock';
+import { ExerciseIllustration } from './ExerciseIllustration';
+
+interface SessionPlayerProps {
+  plan: PersonalPlan;
+  initialIndex?: number;
+  autoStart?: boolean;
+  voiceEnabled: boolean;
+  onToggleVoice: (enabled: boolean) => void;
+  zenAudio: ZenAudioPreferences;
+  onUpdateZenAudio: (next: ZenAudioPreferences) => void;
+  onSessionCompleted: (payload: {
+    durationSeconds: number;
+    exercisesCompleted: number;
+  }) => void;
+  onReturnToPlan: () => void;
+  onOpenDiploma?: (program: ProgramType) => void;
+  programCompletedCount?: number;
+  currentStreak: number;
+}
+
+export const SessionPlayer: React.FC<SessionPlayerProps> = ({
+  plan,
+  initialIndex = 0,
+  autoStart = false,
+  voiceEnabled,
+  onToggleVoice,
+  zenAudio,
+  onUpdateZenAudio,
+  onSessionCompleted,
+  onReturnToPlan,
+  onOpenDiploma,
+  programCompletedCount,
+  currentStreak,
+}) => {
+  const exercises = plan.exercises;
+  const safeInitial = Math.min(Math.max(0, initialIndex), exercises.length - 1);
+
+  const [currentIndex, setCurrentIndex] = useState(safeInitial);
+  const [secondsLeft, setSecondsLeft] = useState(
+    exercises[safeInitial]?.plannedDurationSeconds ?? 60
+  );
+  const [isPlaying, setIsPlaying] = useState(autoStart);
+  const [isCompleted, setIsCompleted] = useState(false);
+  const [elapsedTotalSeconds, setElapsedTotalSeconds] = useState(0);
+  // Continuous 0.2s tick for exact 4s inhale / 4s exhale visual pacemaker
+  const [breathSeconds, setBreathSeconds] = useState(0);
+
+  const speechAvailable = isSpeechSupported();
+  const webAudioAvailable = isWebAudioSupported();
+  const fiveSecWarnedRef = useRef(false);
+  const spokenIndexRef = useRef<number | null>(null);
+  const bowlIndexRef = useRef<number | null>(null);
+  const savedCompletionRef = useRef(false);
+
+  const currentExercise = exercises[currentIndex];
+  const totalForCurrent = currentExercise?.plannedDurationSeconds ?? 60;
+
+  // Reset if plan or initialIndex changes explicitly
+  useEffect(() => {
+    stopSpeech();
+    stopAmbientSound();
+    const idx = Math.min(Math.max(0, initialIndex), exercises.length - 1);
+    setCurrentIndex(idx);
+    setSecondsLeft(exercises[idx]?.plannedDurationSeconds ?? 60);
+    setIsPlaying(autoStart);
+    setIsCompleted(false);
+    setElapsedTotalSeconds(0);
+    setBreathSeconds(0);
+    fiveSecWarnedRef.current = false;
+    spokenIndexRef.current = null;
+    bowlIndexRef.current = null;
+    savedCompletionRef.current = false;
+  }, [plan.id, initialIndex, autoStart, exercises]);
+
+  // Preload voices & clean up audio + Wake Lock on unmount
+  useEffect(() => {
+    if (speechAvailable) {
+      window.speechSynthesis.getVoices();
+    }
+    return () => {
+      stopSpeech();
+      stopAmbientSound();
+      void releaseScreenWakeLock();
+    };
+  }, [speechAvailable]);
+
+  // Keep device screen awake via Wake Lock API while playing
+  useEffect(() => {
+    if (!isPlaying || isCompleted) {
+      void releaseScreenWakeLock();
+      return;
+    }
+
+    void requestScreenWakeLock();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void requestScreenWakeLock();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      void releaseScreenWakeLock();
+    };
+  }, [isPlaying, isCompleted]);
+
+  // Manage background Zen ambient sound smoothly while playing
+  useEffect(() => {
+    if (isPlaying && !isCompleted && zenAudio.ambientEnabled && webAudioAvailable) {
+      startAmbientSound(zenAudio.ambientMode);
+    } else {
+      stopAmbientSound();
+    }
+  }, [
+    isPlaying,
+    isCompleted,
+    zenAudio.ambientEnabled,
+    zenAudio.ambientMode,
+    webAudioAvailable,
+  ]);
+
+  const speakCurrentExercise = useCallback(
+    (idx: number) => {
+      const ex = exercises[idx];
+      if (!voiceEnabled || !speechAvailable || !ex) return;
+      const text = `${ex.name}. Pauta de respiración: ${ex.breathCue}. ${ex.steps.join(' ')}`;
+      speakSpanish(text);
+    },
+    [exercises, voiceEnabled, speechAvailable]
+  );
+
+  // Tibetan singing bowl chime + voice on exercise start / change while playing
+  useEffect(() => {
+    if (isPlaying && !isCompleted) {
+      if (bowlIndexRef.current !== currentIndex) {
+        bowlIndexRef.current = currentIndex;
+        if (zenAudio.bowlEnabled && webAudioAvailable) {
+          playTibetanBowl('start');
+        }
+      }
+      if (spokenIndexRef.current !== currentIndex) {
+        spokenIndexRef.current = currentIndex;
+        speakCurrentExercise(currentIndex);
+      }
+    }
+  }, [
+    isPlaying,
+    isCompleted,
+    currentIndex,
+    speakCurrentExercise,
+    zenAudio.bowlEnabled,
+    webAudioAvailable,
+  ]);
+
+  // Cancel speech immediately if muted
+  useEffect(() => {
+    if (!voiceEnabled) {
+      stopSpeech();
+    }
+  }, [voiceEnabled]);
+
+  // Trigger automatic localStorage save upon completion (exactly once)
+  const triggerCompletion = useCallback(() => {
+    setIsPlaying(false);
+    setIsCompleted(true);
+    stopAmbientSound();
+    void releaseScreenWakeLock();
+
+    if (zenAudio.bowlEnabled && webAudioAvailable) {
+      playTibetanBowl('complete');
+    }
+
+    if (!savedCompletionRef.current) {
+      savedCompletionRef.current = true;
+      const plannedTotal = exercises.reduce(
+        (sum, ex) => sum + ex.plannedDurationSeconds,
+        0
+      );
+      onSessionCompleted({
+        durationSeconds: Math.max(elapsedTotalSeconds, plannedTotal),
+        exercisesCompleted: exercises.length,
+      });
+    }
+    if (voiceEnabled && speechAvailable) {
+      speakSpanish(
+        'Enhorabuena. Has completado tu rutina de Tai Chi en silla. Tu sesión se ha guardado en tu historial. Respira despacio antes de levantarte.'
+      );
+    }
+  }, [
+    exercises,
+    elapsedTotalSeconds,
+    onSessionCompleted,
+    voiceEnabled,
+    speechAvailable,
+    zenAudio.bowlEnabled,
+    webAudioAvailable,
+  ]);
+
+  // Countdown 1-second timer with 5-second advance voice alert
+  useEffect(() => {
+    if (!isPlaying || isCompleted || !currentExercise) return;
+
+    const timer = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          if (currentIndex < exercises.length - 1) {
+            const nextIdx = currentIndex + 1;
+            const nextEx = exercises[nextIdx];
+            setCurrentIndex(nextIdx);
+            setBreathSeconds(0);
+            fiveSecWarnedRef.current = false;
+            return nextEx.plannedDurationSeconds;
+          } else {
+            triggerCompletion();
+            return 0;
+          }
+        }
+
+        // Voice warning 5 seconds before switching to next movement
+        if (prev === 6 && !fiveSecWarnedRef.current) {
+          fiveSecWarnedRef.current = true;
+          if (voiceEnabled && speechAvailable) {
+            if (currentIndex < exercises.length - 1) {
+              const nextName = exercises[currentIndex + 1].name;
+              speakSpanish(
+                `En cinco segundos cambiamos al siguiente ejercicio: ${nextName}.`
+              );
+            } else {
+              speakSpanish('Últimos cinco segundos para terminar tu rutina.');
+            }
+          }
+        }
+
+        return prev - 1;
+      });
+
+      setElapsedTotalSeconds((acc) => acc + 1);
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [
+    isPlaying,
+    isCompleted,
+    currentExercise,
+    currentIndex,
+    exercises,
+    voiceEnabled,
+    speechAvailable,
+    triggerCompletion,
+  ]);
+
+  // Smooth 4s Inhale / 4s Exhale breathing pacemaker tick
+  useEffect(() => {
+    if (!isPlaying || isCompleted) return;
+    const interval = window.setInterval(() => {
+      setBreathSeconds((prev) => prev + 0.2);
+    }, 200);
+    return () => window.clearInterval(interval);
+  }, [isPlaying, isCompleted]);
+
+  const handleTogglePlay = () => {
+    if (isPlaying) {
+      setIsPlaying(false);
+      stopSpeech();
+    } else {
+      setIsPlaying(true);
+    }
+  };
+
+  const handleGoTo = (targetIdx: number) => {
+    if (targetIdx < 0) return;
+    stopSpeech();
+    if (targetIdx >= exercises.length) {
+      triggerCompletion();
+      return;
+    }
+    setCurrentIndex(targetIdx);
+    setSecondsLeft(exercises[targetIdx].plannedDurationSeconds);
+    setBreathSeconds(0);
+    fiveSecWarnedRef.current = false;
+    spokenIndexRef.current = null;
+    bowlIndexRef.current = null;
+  };
+
+  const handleRepeatRoutine = () => {
+    stopSpeech();
+    setCurrentIndex(0);
+    setSecondsLeft(exercises[0]?.plannedDurationSeconds ?? 60);
+    setElapsedTotalSeconds(0);
+    setBreathSeconds(0);
+    fiveSecWarnedRef.current = false;
+    spokenIndexRef.current = null;
+    bowlIndexRef.current = null;
+    savedCompletionRef.current = false;
+    setIsCompleted(false);
+    setIsPlaying(true);
+  };
+
+  // Breathing 4s inhale / 4s exhale math
+  const cyclePos = breathSeconds % 8;
+  const isInhaling = cyclePos < 4;
+  const phaseFraction = isInhaling ? cyclePos / 4 : 1 - (cyclePos - 4) / 4;
+  const breathScale = isPlaying ? 0.72 + phaseFraction * 0.34 : 0.84;
+
+  // Overall routine progress percentage
+  const sessionProgressPct = Math.round(
+    ((currentIndex + (1 - secondsLeft / totalForCurrent)) / exercises.length) * 100
+  );
+
+  // Circular countdown geometry
+  const radius = 64;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset =
+    circumference * (1 - (totalForCurrent > 0 ? secondsLeft / totalForCurrent : 0));
+
+  if (isCompleted) {
+    const practicedMinutes = formatMinutes(
+      Math.max(elapsedTotalSeconds, plan.totalDurationSeconds)
+    );
+    const completedWholeProgram =
+      plan.programContext &&
+      typeof programCompletedCount === 'number' &&
+      programCompletedCount >= plan.programContext.program;
+
+    return (
+      <section
+        aria-labelledby="completion-heading"
+        className="max-w-3xl mx-auto bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-10 space-y-8 text-center"
+      >
+        <div className="space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-[#EEF4F1] border border-[#C6D8D1] text-[#4D7C6F] flex items-center justify-center mx-auto">
+            <Award className="w-9 h-9" />
+          </div>
+          <p className="type-meta font-semibold text-[#4D7C6F]">
+            Sesión finalizada · {plan.title}
+          </p>
+          <h1 id="completion-heading" className="type-h1 text-[#1F2937]">
+            ¡Enhorabuena por completar tu práctica!
+          </h1>
+          <p className="type-lead text-[#4B5563] max-w-xl mx-auto">
+            Has cuidado tus articulaciones, tu postura y tu respiración con
+            calma. Tómate unos instantes antes de ponerte de pie.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-4 py-6 border-y border-[#E5E0D8]">
+          <div>
+            <p className="type-meta text-[#4B5563]">Practicado</p>
+            <p className="type-h3 text-[#1F2937] tabular-nums mt-1">
+              {practicedMinutes}
+            </p>
+          </div>
+          <div>
+            <p className="type-meta text-[#4B5563]">Ejercicios</p>
+            <p className="type-h3 text-[#1F2937] tabular-nums mt-1">
+              {exercises.length} de {exercises.length}
+            </p>
+          </div>
+          <div>
+            <p className="type-meta text-[#4B5563]">Racha actual</p>
+            <p className="type-h3 text-[#4D7C6F] tabular-nums mt-1">
+              {Math.max(1, currentStreak)}{' '}
+              {Math.max(1, currentStreak) === 1 ? 'día' : 'días'}
+            </p>
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-[#EEF4F1] border border-[#C6D8D1] flex items-center justify-center gap-3 text-[#1F2937]">
+          <CheckCircle2 className="w-6 h-6 text-[#4D7C6F] shrink-0" />
+          <p className="type-meta font-semibold">
+            {plan.programContext
+              ? `Día ${plan.programContext.day} del Reto de ${plan.programContext.program} Días registrado automáticamente.`
+              : 'Tu sesión se ha guardado automáticamente en tu historial local.'}
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row flex-wrap justify-center gap-3 pt-2">
+          {completedWholeProgram && plan.programContext && onOpenDiploma && (
+            <button
+              type="button"
+              onClick={() => onOpenDiploma(plan.programContext!.program)}
+              className="min-h-[54px] px-7 py-3.5 rounded-xl bg-[#B68D40] hover:bg-[#9C7631] text-white font-semibold type-btn transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              <Award className="w-5 h-5" />
+              <span>Ver mi Diploma</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onReturnToPlan}
+            className="min-h-[54px] px-7 py-3.5 rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold type-btn transition-colors whitespace-nowrap cursor-pointer"
+          >
+            Volver a Mi Plan
+          </button>
+          <button
+            type="button"
+            onClick={handleRepeatRoutine}
+            className="min-h-[54px] px-6 py-3.5 rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-btn transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <RotateCcw className="w-5 h-5 text-[#4D7C6F]" />
+            <span>Repetir rutina</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!currentExercise) return null;
+
+  return (
+    <section aria-labelledby="active-exercise-title" className="space-y-6">
+      {/* Top Title Bar */}
+      <div className="space-y-1">
+        <p className="type-meta font-semibold text-[#4D7C6F] tabular-nums">
+          Ejercicio {currentIndex + 1} de {exercises.length} · {plan.title}
+        </p>
+        <h1 id="active-exercise-title" className="type-h2 text-[#1F2937]">
+          {currentExercise.name}
+        </h1>
+      </div>
+
+      {/* Audio & Zen Sound Controls Bar (Voice + Tibetan Bowl + Ambient Sound) */}
+      <div
+        role="group"
+        aria-label="Controles de voz y sonido zen"
+        className="bg-white border border-[#E5E0D8] rounded-2xl p-4 flex flex-wrap items-center gap-2.5"
+      >
+        {/* Voice Guidance Switch */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={voiceEnabled}
+          disabled={!speechAvailable}
+          onClick={() => onToggleVoice(!voiceEnabled)}
+          className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+            voiceEnabled && speechAvailable
+              ? 'bg-[#EEF4F1] border-[#4D7C6F] text-[#1F2937]'
+              : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4B5563]'
+          }`}
+        >
+          {voiceEnabled && speechAvailable ? (
+            <Volume2 className="w-5 h-5 text-[#4D7C6F] shrink-0" />
+          ) : (
+            <VolumeX className="w-5 h-5 text-[#4B5563] shrink-0" />
+          )}
+          <span>
+            {speechAvailable
+              ? voiceEnabled
+                ? 'Voz guiada: Activada'
+                : 'Voz guiada: Silenciada'
+              : 'Voz no compatible'}
+          </span>
+        </button>
+
+        {speechAvailable && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!voiceEnabled) onToggleVoice(true);
+              speakCurrentExercise(currentIndex);
+            }}
+            className="min-h-[48px] px-4 py-2 rounded-xl border border-[#E5E0D8] bg-white hover:bg-[#FAF8F5] text-[#1F2937] font-semibold text-[15px] transition-colors whitespace-nowrap cursor-pointer"
+          >
+            Repetir voz
+          </button>
+        )}
+
+        {/* Tibetan Bowl (Gentle Gong) Switch */}
+        {webAudioAvailable && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={zenAudio.bowlEnabled}
+            onClick={() => {
+              const nextEnabled = !zenAudio.bowlEnabled;
+              onUpdateZenAudio({ ...zenAudio, bowlEnabled: nextEnabled });
+              if (nextEnabled) {
+                playTibetanBowl('start');
+              }
+            }}
+            className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+              zenAudio.bowlEnabled
+                ? 'bg-[#EEF4F1] border-[#4D7C6F] text-[#1F2937]'
+                : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4B5563]'
+            }`}
+          >
+            {zenAudio.bowlEnabled ? (
+              <Bell className="w-5 h-5 text-[#4D7C6F] shrink-0" />
+            ) : (
+              <BellOff className="w-5 h-5 text-[#4B5563] shrink-0" />
+            )}
+            <span>
+              Cuenco Tibetano: {zenAudio.bowlEnabled ? 'Activado' : 'Silenciado'}
+            </span>
+          </button>
+        )}
+
+        {/* Ambient Zen Sound Switch */}
+        {webAudioAvailable && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={zenAudio.ambientEnabled}
+            onClick={() =>
+              onUpdateZenAudio({
+                ...zenAudio,
+                ambientEnabled: !zenAudio.ambientEnabled,
+              })
+            }
+            className={`min-h-[48px] px-4 py-2 rounded-xl border-2 font-semibold text-[15px] transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+              zenAudio.ambientEnabled
+                ? 'bg-[#EEF4F1] border-[#4D7C6F] text-[#1F2937]'
+                : 'bg-[#FAF8F5] border-[#E5E0D8] text-[#4B5563]'
+            }`}
+          >
+            {zenAudio.ambientMode === 'rain' ? (
+              <CloudRain
+                className={`w-5 h-5 shrink-0 ${
+                  zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
+                }`}
+              />
+            ) : (
+              <Music
+                className={`w-5 h-5 shrink-0 ${
+                  zenAudio.ambientEnabled ? 'text-[#4D7C6F]' : 'text-[#4B5563]'
+                }`}
+              />
+            )}
+            <span>
+              Sonido ambiente: {zenAudio.ambientEnabled ? 'Activado' : 'Silenciado'}
+            </span>
+          </button>
+        )}
+
+        {/* Soundscape texture selector when ambient sound is active */}
+        {webAudioAvailable && zenAudio.ambientEnabled && (
+          <div
+            role="radiogroup"
+            aria-label="Tipo de sonido ambiente"
+            className="flex items-center gap-1 p-1 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8]"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={zenAudio.ambientMode === 'drone'}
+              onClick={() =>
+                onUpdateZenAudio({ ...zenAudio, ambientMode: 'drone' })
+              }
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                zenAudio.ambientMode === 'drone'
+                  ? 'bg-[#4D7C6F] text-white'
+                  : 'text-[#1F2937] hover:bg-white'
+              }`}
+            >
+              Armonía Zen
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={zenAudio.ambientMode === 'rain'}
+              onClick={() =>
+                onUpdateZenAudio({ ...zenAudio, ambientMode: 'rain' })
+              }
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-[14px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                zenAudio.ambientMode === 'rain'
+                  ? 'bg-[#4D7C6F] text-white'
+                  : 'text-[#1F2937] hover:bg-white'
+              }`}
+            >
+              Lluvia suave
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Full Session Progress Bar */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between type-meta text-[#4B5563] tabular-nums">
+          <span>Progreso de la sesión</span>
+          <span>{Math.min(100, Math.max(0, sessionProgressPct))}%</span>
+        </div>
+        <div
+          className="w-full h-3 rounded-full bg-[#E5E0D8] overflow-hidden"
+          role="progressbar"
+          aria-valuenow={Math.min(100, Math.max(0, sessionProgressPct))}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Progreso total de la sesión"
+        >
+          <div
+            className="h-full bg-[#4D7C6F] rounded-full transition-all duration-300"
+            style={{ width: `${Math.min(100, Math.max(2, sessionProgressPct))}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Main Guided Player Card */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* Left/Center Visual Stage: Large Centered Illustration + Breathing Pacemaker + Circular Timer */}
+        <div className="lg:col-span-6 bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-8 flex flex-col items-center space-y-6">
+          {/* Large Centered SVG Illustration */}
+          <div className="w-56 h-56 sm:w-64 sm:h-64 mx-auto">
+            <ExerciseIllustration
+              svgPose={currentExercise.svgPose}
+              title={currentExercise.name}
+            />
+          </div>
+
+          {/* Visual Breathing Pacemaker right under the illustration (4s Inhale / 4s Exhale) */}
+          <div
+            className="w-full p-5 rounded-2xl bg-[#EEF4F1] border border-[#C6D8D1] flex flex-col sm:flex-row items-center justify-center gap-5 text-center sm:text-left"
+            aria-live="polite"
+          >
+            <div className="relative w-20 h-20 flex items-center justify-center shrink-0">
+              <div className="absolute inset-0 rounded-full border-2 border-[#B9CEC6]" />
+              <div
+                className="w-16 h-16 rounded-full bg-[#4D7C6F]/25 border-2 border-[#4D7C6F] flex items-center justify-center will-change-transform"
+                style={{
+                  transform: `scale(${breathScale.toFixed(3)})`,
+                  transition: 'transform 220ms linear',
+                }}
+              >
+                <Wind className="w-6 h-6 text-[#4D7C6F]" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <p className="type-h3 text-[#1F2937]">
+                {isPlaying
+                  ? isInhaling
+                    ? 'Inhala… (4 seg)'
+                    : 'Exhala… (4 seg)'
+                  : 'Respiración pausada'}
+              </p>
+              <p className="type-meta text-[#4B5563]">
+                {currentExercise.breathCue}
+              </p>
+            </div>
+          </div>
+
+          {/* Circular Countdown Timer & Wide Tactile Controls */}
+          <div className="w-full pt-2 flex flex-col sm:flex-row items-center gap-6 justify-between">
+            <div className="relative w-36 h-36 flex items-center justify-center shrink-0">
+              <svg
+                className="w-full h-full -rotate-90"
+                viewBox="0 0 150 150"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="75"
+                  cy="75"
+                  r={radius}
+                  fill="none"
+                  stroke="#E5E0D8"
+                  strokeWidth="10"
+                />
+                <circle
+                  cx="75"
+                  cy="75"
+                  r={radius}
+                  fill="none"
+                  stroke={secondsLeft <= 5 && isPlaying ? '#C26D53' : '#4D7C6F'}
+                  strokeWidth="10"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  style={{ transition: 'stroke-dashoffset 0.35s linear' }}
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="font-display text-3xl font-semibold text-[#1F2937] tabular-nums">
+                  {formatClock(secondsLeft)}
+                </span>
+                <span className="text-[13px] font-medium text-[#4B5563]">
+                  {secondsLeft <= 5 && isPlaying
+                    ? 'Cambiando…'
+                    : isPlaying
+                      ? 'Restante'
+                      : 'En pausa'}
+                </span>
+              </div>
+            </div>
+
+            {/* Wide Accessible Transport Controls */}
+            <div className="flex-1 w-full space-y-3">
+              <button
+                type="button"
+                onClick={handleTogglePlay}
+                className="w-full min-h-[56px] px-6 py-3.5 rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold type-btn transition-colors flex items-center justify-center gap-2.5 whitespace-nowrap cursor-pointer"
+              >
+                {isPlaying ? (
+                  <>
+                    <Pause className="w-6 h-6 fill-current" />
+                    <span>Pausar</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-6 h-6 fill-current" />
+                    <span>
+                      {secondsLeft < totalForCurrent ? 'Reanudar' : 'Iniciar'}
+                    </span>
+                  </>
+                )}
+              </button>
+
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={currentIndex === 0}
+                  onClick={() => handleGoTo(currentIndex - 1)}
+                  className="min-h-[52px] px-4 py-3 rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-meta transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <SkipBack className="w-5 h-5 shrink-0" />
+                  <span>Anterior</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleGoTo(currentIndex + 1)}
+                  className="min-h-[52px] px-4 py-3 rounded-xl border border-[#C6D8D1] bg-white hover:bg-[#EEF4F1] text-[#1F2937] font-semibold type-meta transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <span>
+                    {currentIndex === exercises.length - 1
+                      ? 'Finalizar'
+                      : 'Siguiente'}
+                  </span>
+                  <SkipForward className="w-5 h-5 shrink-0" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Zone: Clear Step-by-Step Instructions & Benefit */}
+        <div className="lg:col-span-6 bg-white border border-[#E5E0D8] rounded-2xl p-6 sm:p-8 space-y-6">
+          <div className="space-y-2 pb-5 border-b border-[#E5E0D8]">
+            <p className="type-meta font-semibold text-[#A34E36]">
+              Beneficio principal
+            </p>
+            <p className="type-lead text-[#1F2937]">{currentExercise.benefit}</p>
+          </div>
+
+          <div className="space-y-4">
+            <h2 className="type-h3 text-[#1F2937]">Cómo hacerlo paso a paso</h2>
+            <ol className="space-y-3.5">
+              {currentExercise.steps.map((stepText, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-4 p-4 rounded-xl bg-[#FAF8F5] border border-[#E5E0D8]"
+                >
+                  <span className="w-8 h-8 rounded-lg bg-[#4D7C6F] text-white font-semibold text-[16px] flex items-center justify-center shrink-0 tabular-nums mt-0.5">
+                    {idx + 1}
+                  </span>
+                  <span className="type-body text-[#1F2937]">{stepText}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {currentIndex < exercises.length - 1 && (
+            <div className="p-4 rounded-xl bg-[#FBF1ED] border border-[#EBD5CC] space-y-1">
+              <p className="type-meta font-semibold text-[#A34E36]">
+                A continuación
+              </p>
+              <p className="type-body text-[#1F2937]">
+                {exercises[currentIndex + 1].name}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+};

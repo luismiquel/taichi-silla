@@ -1,0 +1,6 @@
+{
+  "name": "Tai Chi en Silla: Plan Personal + Guía",
+  "description": "Rutinas personalizadas de Tai Chi sentado para adultos mayores con reproductor guiado por voz en español, ritmo respiratorio visual, guía esencial y seguimiento local.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
