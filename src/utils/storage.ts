@@ -3,6 +3,7 @@ import {
   PersonalPlan,
   ProgramProgress,
   TextSizePreference,
+  VisualTheme,
   ZenAudioPreferences,
 } from '../types/taichi';
 import { VALID_CATEGORY_IDS } from './categoriesMeta';
@@ -11,6 +12,7 @@ const KEYS = {
   PLAN: 'taichi_silla_plan_v3',
   SESSIONS: 'taichi_silla_sessions_v3',
   TEXT_SIZE: 'taichi_silla_text_size_v3',
+  THEME: 'taichi_silla_theme_v1',
   VOICE_ENABLED: 'taichi_silla_voice_enabled_v3',
   ZEN_AUDIO: 'taichi_silla_zen_audio_v1',
   FAVORITES: 'taichi_silla_favorites_v1',
@@ -281,4 +283,232 @@ export function calculateProgressStats(sessions: CompletedSession[]): {
     totalMinutes: Math.round(totalSeconds / 60),
     last7Days,
   };
+}
+
+export function loadThemePreference(): VisualTheme {
+  try {
+    const raw = localStorage.getItem(KEYS.THEME);
+    if (raw === 'calido' || raw === 'nocturno' || raw === 'contraste') {
+      return raw;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'calido';
+}
+
+export function saveThemePreference(theme: VisualTheme): void {
+  try {
+    localStorage.setItem(KEYS.THEME, theme);
+  } catch {
+    // Ignore
+  }
+}
+
+export interface ProgressBackupData {
+  plan: PersonalPlan | null;
+  favoriteIds: string[];
+  sessions: CompletedSession[];
+  programProgress: ProgramProgress;
+  textSize: TextSizePreference;
+  theme: VisualTheme;
+  voiceEnabled: boolean;
+  zenAudio: ZenAudioPreferences;
+}
+
+export interface ProgressBackupFile {
+  app: 'tai-chi-en-silla';
+  version: 1;
+  exportedAt: string;
+  summary: {
+    currentStreak: number;
+    totalSessions: number;
+    totalMinutes: number;
+    favoritesCount: number;
+  };
+  data: ProgressBackupData;
+}
+
+export function downloadProgressBackupFile(data: ProgressBackupData): void {
+  const stats = calculateProgressStats(data.sessions);
+  const payload: ProgressBackupFile = {
+    app: 'tai-chi-en-silla',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    summary: {
+      currentStreak: stats.currentStreak,
+      totalSessions: stats.totalSessions,
+      totalMinutes: stats.totalMinutes,
+      favoritesCount: data.favoriteIds.length,
+    },
+    data,
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'mi-progreso-taichi.json';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function isValidPlan(candidate: unknown): candidate is PersonalPlan {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const p = candidate as Partial<PersonalPlan>;
+  return (
+    typeof p.id === 'string' &&
+    typeof p.title === 'string' &&
+    Array.isArray(p.exercises) &&
+    p.exercises.length > 0 &&
+    p.exercises.every(
+      (ex) =>
+        ex &&
+        typeof ex.id === 'string' &&
+        typeof ex.svgPose === 'string' &&
+        typeof ex.category === 'string' &&
+        VALID_CATEGORY_IDS.has(ex.category)
+    )
+  );
+}
+
+function sanitizeSessions(candidate: unknown): CompletedSession[] {
+  if (!Array.isArray(candidate)) return [];
+  return candidate.filter((item): item is CompletedSession => {
+    if (!item || typeof item !== 'object') return false;
+    const s = item as Partial<CompletedSession>;
+    return (
+      typeof s.id === 'string' &&
+      typeof s.completedAt === 'string' &&
+      typeof s.planTitle === 'string' &&
+      typeof s.durationSeconds === 'number' &&
+      typeof s.exercisesCompleted === 'number'
+    );
+  });
+}
+
+function sanitizeProgramProgress(candidate: unknown): ProgramProgress {
+  if (!candidate || typeof candidate !== 'object') {
+    return {
+      ...DEFAULT_PROGRAM_PROGRESS,
+      completedDays: { 7: [], 21: [] },
+      completedAt: {},
+    };
+  }
+  const p = candidate as Partial<ProgramProgress>;
+  return {
+    activeProgram: p.activeProgram === 21 ? 21 : 7,
+    completedDays: {
+      7: Array.isArray(p.completedDays?.[7])
+        ? p.completedDays[7].filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 7)
+        : [],
+      21: Array.isArray(p.completedDays?.[21])
+        ? p.completedDays[21].filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 21)
+        : [],
+    },
+    completedAt: {
+      7: typeof p.completedAt?.[7] === 'string' ? p.completedAt[7] : undefined,
+      21: typeof p.completedAt?.[21] === 'string' ? p.completedAt[21] : undefined,
+    },
+    userName: typeof p.userName === 'string' ? p.userName : '',
+  };
+}
+
+export function parseProgressBackupFile(rawText: string): ProgressBackupData {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error(
+      'El archivo seleccionado no tiene un formato JSON válido. Asegúrate de elegir "mi-progreso-taichi.json".'
+    );
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('El archivo no contiene datos de progreso reconocibles.');
+  }
+
+  const root = parsed as Record<string, unknown>;
+  const source =
+    root.data && typeof root.data === 'object'
+      ? (root.data as Record<string, unknown>)
+      : root;
+
+  const hasRecognizedField =
+    'plan' in source ||
+    'sessions' in source ||
+    'favoriteIds' in source ||
+    'programProgress' in source;
+
+  if (!hasRecognizedField) {
+    throw new Error(
+      'Este archivo JSON no corresponde a una copia de seguridad de Tai Chi en Silla.'
+    );
+  }
+
+  const plan = isValidPlan(source.plan) ? source.plan : null;
+  const favoriteIds = Array.isArray(source.favoriteIds)
+    ? source.favoriteIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  const sessions = sanitizeSessions(source.sessions);
+  const programProgress = sanitizeProgramProgress(source.programProgress);
+
+  const textSize: TextSizePreference =
+    source.textSize === 'large' || source.textSize === 'xlarge'
+      ? source.textSize
+      : 'normal';
+
+  const theme: VisualTheme =
+    source.theme === 'nocturno' || source.theme === 'contraste'
+      ? source.theme
+      : 'calido';
+
+  const voiceEnabled =
+    typeof source.voiceEnabled === 'boolean' ? source.voiceEnabled : true;
+
+  const rawZen =
+    source.zenAudio && typeof source.zenAudio === 'object'
+      ? (source.zenAudio as Partial<ZenAudioPreferences>)
+      : {};
+
+  const zenAudio: ZenAudioPreferences = {
+    bowlEnabled: typeof rawZen.bowlEnabled === 'boolean' ? rawZen.bowlEnabled : true,
+    ambientEnabled:
+      typeof rawZen.ambientEnabled === 'boolean' ? rawZen.ambientEnabled : false,
+    ambientMode: rawZen.ambientMode === 'rain' ? 'rain' : 'drone',
+  };
+
+  return {
+    plan,
+    favoriteIds,
+    sessions,
+    programProgress,
+    textSize,
+    theme,
+    voiceEnabled,
+    zenAudio,
+  };
+}
+
+export function persistRestoredBackup(data: ProgressBackupData): void {
+  try {
+    if (data.plan) {
+      localStorage.setItem(KEYS.PLAN, JSON.stringify(data.plan));
+    } else {
+      localStorage.removeItem(KEYS.PLAN);
+    }
+    localStorage.setItem(KEYS.FAVORITES, JSON.stringify(data.favoriteIds));
+    localStorage.setItem(KEYS.SESSIONS, JSON.stringify(data.sessions));
+    localStorage.setItem(KEYS.PROGRAM, JSON.stringify(data.programProgress));
+    localStorage.setItem(KEYS.TEXT_SIZE, data.textSize);
+    localStorage.setItem(KEYS.THEME, data.theme);
+    localStorage.setItem(KEYS.VOICE_ENABLED, String(data.voiceEnabled));
+    localStorage.setItem(KEYS.ZEN_AUDIO, JSON.stringify(data.zenAudio));
+  } catch {
+    // Ignore storage quota errors
+  }
 }

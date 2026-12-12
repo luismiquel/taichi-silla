@@ -26,6 +26,7 @@ import {
 import { calculateProgressStats } from '../utils/storage';
 import { ExerciseIllustration } from './ExerciseIllustration';
 import { GuidedProgramsSection } from './GuidedProgramsSection';
+import { BackupSection } from './BackupSection';
 
 interface PersonalPlanViewProps {
   plan: PersonalPlan;
@@ -38,6 +39,8 @@ interface PersonalPlanViewProps {
   onStartProgramDay: (dayPlan: PersonalPlan) => void;
   onToggleMarkDay: (program: ProgramType, day: number) => void;
   onOpenDiploma: (program: ProgramType) => void;
+  onExportBackup: () => void;
+  onRestoreBackup: (rawJsonText: string) => { ok: boolean; message: string };
 }
 
 export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
@@ -51,6 +54,8 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
   onStartProgramDay,
   onToggleMarkDay,
   onOpenDiploma,
+  onExportBackup,
+  onRestoreBackup,
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(
     plan.exercises[0]?.id ?? null
@@ -386,6 +391,12 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
           </ul>
         </div>
       )}
+
+      {/* Local Backup & Restore Section (Hidden on print) */}
+      <BackupSection
+        onExportBackup={onExportBackup}
+        onRestoreBackup={onRestoreBackup}
+      />
     </section>
   );
 };

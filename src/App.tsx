@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Compass, Library, Play, PlayCircle } from 'lucide-react';
+import {
+  BookOpen,
+  Compass,
+  Contrast,
+  Library,
+  Moon,
+  Play,
+  PlayCircle,
+  Sun,
+} from 'lucide-react';
 import {
   ActiveTab,
   CompletedSession,
@@ -9,24 +18,30 @@ import {
   ProgramType,
   QuizAnswers,
   TextSizePreference,
+  VisualTheme,
   ZenAudioPreferences,
 } from './types/taichi';
 import { generatePersonalPlan } from './utils/routineEngine';
 import {
   calculateProgressStats,
   clearCompletedSessions,
+  downloadProgressBackupFile,
   loadCompletedSessions,
   loadFavoriteIds,
   loadProgramProgress,
   loadSavedPlan,
   loadTextSizePreference,
+  loadThemePreference,
   loadVoicePreference,
   loadZenAudioPreferences,
+  parseProgressBackupFile,
+  persistRestoredBackup,
   saveCompletedSession,
   saveFavoriteIds,
   savePersonalPlan,
   saveProgramProgress,
   saveTextSizePreference,
+  saveThemePreference,
   saveVoicePreference,
   saveZenAudioPreferences,
 } from './utils/storage';
@@ -40,6 +55,7 @@ import { ExerciseLibrary } from './components/ExerciseLibrary';
 import { EssentialGuide } from './components/EssentialGuide';
 import { ProgramDiplomaModal } from './components/ProgramDiplomaModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
+import { BackupSection } from './components/BackupSection';
 
 const TEXT_SIZE_OPTIONS: {
   value: TextSizePreference;
@@ -51,6 +67,32 @@ const TEXT_SIZE_OPTIONS: {
   { value: 'xlarge', short: 'A++', label: 'Texto extra grande' },
 ];
 
+const THEME_CYCLE: VisualTheme[] = ['calido', 'nocturno', 'contraste'];
+
+const THEME_META: Record<
+  VisualTheme,
+  { short: string; label: string; nextLabel: string; metaColor: string }
+> = {
+  calido: {
+    short: 'Cálido',
+    label: 'Tema visual: Claro cálido',
+    nextLabel: 'Cambiar a modo Nocturno',
+    metaColor: '#4D7C6F',
+  },
+  nocturno: {
+    short: 'Nocturno',
+    label: 'Tema visual: Nocturno',
+    nextLabel: 'Cambiar a modo Alto Contraste',
+    metaColor: '#111827',
+  },
+  contraste: {
+    short: 'Contraste',
+    label: 'Tema visual: Alto Contraste',
+    nextLabel: 'Cambiar a modo Claro cálido',
+    metaColor: '#000000',
+  },
+};
+
 export default function App() {
   const [plan, setPlan] = useState<PersonalPlan | null>(() => loadSavedPlan());
   const [sessions, setSessions] = useState<CompletedSession[]>(() =>
@@ -59,6 +101,7 @@ export default function App() {
   const [textSize, setTextSize] = useState<TextSizePreference>(() =>
     loadTextSizePreference()
   );
+  const [theme, setTheme] = useState<VisualTheme>(() => loadThemePreference());
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() =>
     loadVoicePreference()
   );
@@ -85,6 +128,76 @@ export default function App() {
     document.documentElement.setAttribute('data-text-size', textSize);
     saveTextSizePreference(textSize);
   }, [textSize]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    saveThemePreference(theme);
+    const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeColor) {
+      metaThemeColor.setAttribute('content', THEME_META[theme].metaColor);
+    }
+  }, [theme]);
+
+  const handleCycleTheme = () => {
+    setTheme((prev) => {
+      const idx = THEME_CYCLE.indexOf(prev);
+      return THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+    });
+  };
+
+  const handleExportBackup = () => {
+    downloadProgressBackupFile({
+      plan,
+      favoriteIds,
+      sessions,
+      programProgress,
+      textSize,
+      theme,
+      voiceEnabled,
+      zenAudio,
+    });
+  };
+
+  const handleRestoreBackup = (
+    rawJsonText: string
+  ): { ok: boolean; message: string } => {
+    try {
+      const restored = parseProgressBackupFile(rawJsonText);
+      persistRestoredBackup(restored);
+      setPlan(restored.plan);
+      setActivePlayerPlan(restored.plan);
+      setFavoriteIds(restored.favoriteIds);
+      setSessions(restored.sessions);
+      setProgramProgress(restored.programProgress);
+      setTextSize(restored.textSize);
+      setTheme(restored.theme);
+      setVoiceEnabled(restored.voiceEnabled);
+      setZenAudio(restored.zenAudio);
+      setIsEditingQuiz(false);
+
+      const sessionLabel =
+        restored.sessions.length === 1
+          ? '1 sesión'
+          : `${restored.sessions.length} sesiones`;
+      const favLabel =
+        restored.favoriteIds.length === 1
+          ? '1 favorito'
+          : `${restored.favoriteIds.length} favoritos`;
+
+      return {
+        ok: true,
+        message: `Progreso restaurado al instante (${sessionLabel} y ${favLabel} recuperados).`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo restaurar la copia de seguridad.',
+      };
+    }
+  };
 
   const handleToggleVoice = (enabled: boolean) => {
     setVoiceEnabled(enabled);
@@ -394,33 +507,54 @@ export default function App() {
             })}
           </nav>
 
-          {/* Accessible Text Size Control (A / A+ / A++) */}
-          <div
-            role="radiogroup"
-            aria-label="Tamaño de texto"
-            className="flex items-center gap-1 p-1 rounded-xl bg-[#EFECE5] border border-[#E5E0D8] shrink-0"
-          >
-            {TEXT_SIZE_OPTIONS.map((opt) => {
-              const active = textSize === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  aria-label={opt.label}
-                  title={opt.label}
-                  onClick={() => setTextSize(opt.value)}
-                  className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 rounded-lg text-[15px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#4D7C6F] text-white shadow-sm'
-                      : 'text-[#1F2937] hover:bg-white/80'
-                  }`}
-                >
-                  {opt.short}
-                </button>
-              );
-            })}
+          {/* Accessible Controls: Cyclic Visual Theme + Text Size (A / A+ / A++) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCycleTheme}
+              aria-label={`${THEME_META[theme].label}. ${THEME_META[theme].nextLabel}`}
+              title={`${THEME_META[theme].label} — ${THEME_META[theme].nextLabel}`}
+              className="min-h-[48px] px-3 rounded-xl bg-[#EFECE5] hover:bg-[#EEF4F1] border border-[#E5E0D8] text-[#1F2937] font-semibold text-[14px] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {theme === 'calido' && (
+                <Sun className="w-4 h-4 text-[#4D7C6F] shrink-0" />
+              )}
+              {theme === 'nocturno' && (
+                <Moon className="w-4 h-4 text-[#4D7C6F] shrink-0" />
+              )}
+              {theme === 'contraste' && (
+                <Contrast className="w-4 h-4 text-[#4D7C6F] shrink-0" />
+              )}
+              <span className="hidden sm:inline">{THEME_META[theme].short}</span>
+            </button>
+
+            <div
+              role="radiogroup"
+              aria-label="Tamaño de texto"
+              className="flex items-center gap-1 p-1 rounded-xl bg-[#EFECE5] border border-[#E5E0D8] shrink-0"
+            >
+              {TEXT_SIZE_OPTIONS.map((opt) => {
+                const active = textSize === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={opt.label}
+                    title={opt.label}
+                    onClick={() => setTextSize(opt.value)}
+                    className={`min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] px-2 sm:px-3 rounded-lg text-[15px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#4D7C6F] text-white shadow-sm'
+                        : 'text-[#1F2937] hover:bg-white/80'
+                    }`}
+                  >
+                    {opt.short}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </header>
@@ -432,12 +566,20 @@ export default function App() {
       >
         {activeTab === 'plan' &&
           (!plan || isEditingQuiz ? (
-            <OnboardingQuiz
-              initialAnswers={plan?.answers}
-              isEditing={Boolean(plan && isEditingQuiz)}
-              onComplete={handleCompleteQuiz}
-              onCancelEdit={() => setIsEditingQuiz(false)}
-            />
+            <div className="space-y-10">
+              <OnboardingQuiz
+                initialAnswers={plan?.answers}
+                isEditing={Boolean(plan && isEditingQuiz)}
+                onComplete={handleCompleteQuiz}
+                onCancelEdit={() => setIsEditingQuiz(false)}
+              />
+              {!plan && (
+                <BackupSection
+                  onExportBackup={handleExportBackup}
+                  onRestoreBackup={handleRestoreBackup}
+                />
+              )}
+            </div>
           ) : (
             <PersonalPlanView
               plan={plan}
@@ -453,6 +595,8 @@ export default function App() {
               onStartProgramDay={handleStartProgramDay}
               onToggleMarkDay={handleToggleMarkDay}
               onOpenDiploma={(prog) => setDiplomaProgram(prog)}
+              onExportBackup={handleExportBackup}
+              onRestoreBackup={handleRestoreBackup}
             />
           ))}
 

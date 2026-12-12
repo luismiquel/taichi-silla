@@ -182,3 +182,255 @@ html[data-text-size="xlarge"] {
     print-color-adjust: exact;
   }
 }
+
+/* ==========================================================================
+   Visual Themes: Nocturno (#111827) & Alto Contraste (#000000)
+   Scoped to @media screen so printed routines & diplomas stay crisp on paper.
+   ========================================================================== */
+@media screen {
+  /* ---------------- NOCTURNO (Soft dark slate for pre-sleep calm) ---------------- */
+  html[data-theme="nocturno"] {
+    color-scheme: dark;
+    --bg-canvas: #111827;
+    --bg-surface: #1F2937;
+    --bg-sage-soft: #162B27;
+    --bg-terracotta-soft: #2E1F1B;
+    --border-subtle: #374151;
+    --border-sage: #365A51;
+    --ink-primary: #F3F4F6;
+    --ink-secondary: #CBD5E1;
+    --accent-sage: #5FA693;
+    --accent-sage-hover: #4D8F7D;
+    --accent-terracotta: #E08A70;
+    --accent-terracotta-ink: #F2A58C;
+  }
+
+  html[data-theme="nocturno"] .bg-\[\#FAF8F5\],
+  html[data-theme="nocturno"] .bg-\[\#FAF8F5\]\/95 {
+    background-color: #111827 !important;
+  }
+
+  html[data-theme="nocturno"] .bg-white:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="nocturno"] .bg-white\/95:not(.diploma-card):not(.diploma-card *) {
+    background-color: #1F2937 !important;
+  }
+
+  html[data-theme="nocturno"] .bg-\[\#F4F1EA\],
+  html[data-theme="nocturno"] .bg-\[\#EFECE5\] {
+    background-color: #0F172A !important;
+  }
+
+  html[data-theme="nocturno"] .bg-\[\#EEF4F1\]:not(.diploma-card):not(.diploma-card *) {
+    background-color: #162B27 !important;
+  }
+
+  html[data-theme="nocturno"] .bg-\[\#FBF1ED\]:not(.diploma-card):not(.diploma-card *) {
+    background-color: #2E1F1B !important;
+  }
+
+  html[data-theme="nocturno"] .bg-\[\#FDF9EE\]:not(.diploma-card):not(.diploma-card *) {
+    background-color: #2A2416 !important;
+  }
+
+  html[data-theme="nocturno"] .bg-\[\#E5E0D8\] {
+    background-color: #374151 !important;
+  }
+
+  html[data-theme="nocturno"] .border-\[\#E5E0D8\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="nocturno"] .border-\[\#D8D2C7\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="nocturno"] .border-\[\#D1CBC0\]:not(.diploma-card):not(.diploma-card *) {
+    border-color: #374151 !important;
+  }
+
+  html[data-theme="nocturno"] .divide-\[\#E5E0D8\] > :not(:last-child) {
+    border-color: #374151 !important;
+  }
+
+  html[data-theme="nocturno"] .border-\[\#C6D8D1\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="nocturno"] .border-\[\#B9CEC6\]:not(.diploma-card):not(.diploma-card *) {
+    border-color: #365A51 !important;
+  }
+
+  html[data-theme="nocturno"] .border-\[\#EBD5CC\]:not(.diploma-card):not(.diploma-card *) {
+    border-color: #5C3D34 !important;
+  }
+
+  html[data-theme="nocturno"] .text-\[\#1F2937\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="nocturno"] .text-\[\#374151\]:not(.diploma-card):not(.diploma-card *) {
+    color: #F3F4F6 !important;
+  }
+
+  html[data-theme="nocturno"] .text-\[\#4B5563\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="nocturno"] .text-\[\#6B7280\]:not(.diploma-card):not(.diploma-card *) {
+    color: #CBD5E1 !important;
+  }
+
+  html[data-theme="nocturno"] .text-\[\#4D7C6F\]:not(.diploma-card):not(.diploma-card *) {
+    color: #7FC4B1 !important;
+  }
+
+  html[data-theme="nocturno"] .text-\[\#A34E36\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="nocturno"] .text-\[\#C26D53\]:not(.diploma-card):not(.diploma-card *) {
+    color: #F2A58C !important;
+  }
+
+  html[data-theme="nocturno"] .hover\:bg-\[\#EEF4F1\]:hover:not(.diploma-card *),
+  html[data-theme="nocturno"] .hover\:bg-\[\#DFECE7\]:hover:not(.diploma-card *),
+  html[data-theme="nocturno"] .hover\:bg-\[\#FAF8F5\]:hover:not(.diploma-card *),
+  html[data-theme="nocturno"] .hover\:bg-white:hover:not(.diploma-card *),
+  html[data-theme="nocturno"] .hover\:bg-white\/80:hover:not(.diploma-card *) {
+    background-color: #2B3A4D !important;
+  }
+
+  html[data-theme="nocturno"] .hover\:bg-\[\#FBF1ED\]:hover:not(.diploma-card *) {
+    background-color: #3D2823 !important;
+  }
+
+  html[data-theme="nocturno"] .hover\:bg-\[\#F7EED7\]:hover:not(.diploma-card *) {
+    background-color: #3B321D !important;
+  }
+
+  html[data-theme="nocturno"] input:not(.diploma-card *) {
+    background-color: #111827 !important;
+    color: #F3F4F6 !important;
+    border-color: #4B5563 !important;
+  }
+
+  html[data-theme="nocturno"] input::placeholder {
+    color: #94A3B8 !important;
+  }
+
+  html[data-theme="nocturno"] svg circle[stroke="#E5E0D8"] {
+    stroke: #374151 !important;
+  }
+
+  html[data-theme="nocturno"] svg circle[stroke="#4D7C6F"] {
+    stroke: #7FC4B1 !important;
+  }
+
+  /* ---------------- ALTO CONTRASTE (Pure black #000000, white borders, high-vis yellow) ---------------- */
+  html[data-theme="contraste"] {
+    color-scheme: dark;
+    --bg-canvas: #000000;
+    --bg-surface: #000000;
+    --bg-sage-soft: #0A0A0A;
+    --bg-terracotta-soft: #0A0A0A;
+    --border-subtle: #FFFFFF;
+    --border-sage: #FFFFFF;
+    --ink-primary: #FFFFFF;
+    --ink-secondary: #F3F4F6;
+    --accent-sage: #FACC15;
+    --accent-sage-hover: #FDE047;
+    --accent-terracotta: #FACC15;
+    --accent-terracotta-ink: #FACC15;
+  }
+
+  html[data-theme="contraste"] *:focus-visible {
+    outline: 3px solid #FACC15 !important;
+    outline-offset: 2px;
+  }
+
+  html[data-theme="contraste"] .bg-\[\#FAF8F5\],
+  html[data-theme="contraste"] .bg-\[\#FAF8F5\]\/95,
+  html[data-theme="contraste"] .bg-white:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .bg-white\/95:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .bg-\[\#F4F1EA\],
+  html[data-theme="contraste"] .bg-\[\#EFECE5\],
+  html[data-theme="contraste"] .bg-\[\#EEF4F1\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .bg-\[\#FBF1ED\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .bg-\[\#FDF9EE\]:not(.diploma-card):not(.diploma-card *) {
+    background-color: #000000 !important;
+  }
+
+  html[data-theme="contraste"] .bg-\[\#E5E0D8\] {
+    background-color: #262626 !important;
+    border: 1px solid #FFFFFF;
+  }
+
+  html[data-theme="contraste"] .border-\[\#E5E0D8\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .border-\[\#D8D2C7\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .border-\[\#D1CBC0\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .border-\[\#C6D8D1\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .border-\[\#B9CEC6\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .border-\[\#EBD5CC\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .border-\[\#B68D40\]:not(.diploma-card):not(.diploma-card *) {
+    border-color: #FFFFFF !important;
+  }
+
+  html[data-theme="contraste"] .border-\[\#4D7C6F\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .border-\[\#C26D53\]:not(.diploma-card):not(.diploma-card *) {
+    border-color: #FACC15 !important;
+  }
+
+  html[data-theme="contraste"] .divide-\[\#E5E0D8\] > :not(:last-child) {
+    border-color: #FFFFFF !important;
+  }
+
+  html[data-theme="contraste"] .text-\[\#1F2937\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .text-\[\#374151\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .text-\[\#4B5563\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .text-\[\#6B7280\]:not(.diploma-card):not(.diploma-card *) {
+    color: #FFFFFF !important;
+  }
+
+  html[data-theme="contraste"] .text-\[\#4D7C6F\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .text-\[\#A34E36\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .text-\[\#C26D53\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .text-\[\#9C7631\]:not(.diploma-card):not(.diploma-card *) {
+    color: #FACC15 !important;
+  }
+
+  /* High-contrast filled primary & accent buttons: yellow background + pure black text (>15:1) */
+  html[data-theme="contraste"] .bg-\[\#4D7C6F\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .bg-\[\#B68D40\]:not(.diploma-card):not(.diploma-card *),
+  html[data-theme="contraste"] .bg-\[\#C26D53\]:not(.diploma-card):not(.diploma-card *) {
+    background-color: #FACC15 !important;
+    color: #000000 !important;
+    border-color: #FACC15 !important;
+  }
+
+  html[data-theme="contraste"] .bg-\[\#4D7C6F\]:not(.diploma-card):not(.diploma-card *) *,
+  html[data-theme="contraste"] .bg-\[\#B68D40\]:not(.diploma-card):not(.diploma-card *) *,
+  html[data-theme="contraste"] .bg-\[\#C26D53\]:not(.diploma-card):not(.diploma-card *) * {
+    color: #000000 !important;
+  }
+
+  html[data-theme="contraste"] .hover\:bg-\[\#3D655A\]:hover:not(.diploma-card *),
+  html[data-theme="contraste"] .hover\:bg-\[\#9C7631\]:hover:not(.diploma-card *),
+  html[data-theme="contraste"] .hover\:bg-\[\#A34E36\]:hover:not(.diploma-card *) {
+    background-color: #FDE047 !important;
+    color: #000000 !important;
+  }
+
+  html[data-theme="contraste"] .hover\:bg-\[\#EEF4F1\]:hover:not(.diploma-card *),
+  html[data-theme="contraste"] .hover\:bg-\[\#DFECE7\]:hover:not(.diploma-card *),
+  html[data-theme="contraste"] .hover\:bg-\[\#FAF8F5\]:hover:not(.diploma-card *),
+  html[data-theme="contraste"] .hover\:bg-white:hover:not(.diploma-card *),
+  html[data-theme="contraste"] .hover\:bg-white\/80:hover:not(.diploma-card *),
+  html[data-theme="contraste"] .hover\:bg-\[\#FBF1ED\]:hover:not(.diploma-card *),
+  html[data-theme="contraste"] .hover\:bg-\[\#F7EED7\]:hover:not(.diploma-card *) {
+    background-color: #1A1A1A !important;
+  }
+
+  html[data-theme="contraste"] input:not(.diploma-card *) {
+    background-color: #000000 !important;
+    color: #FFFFFF !important;
+    border: 2px solid #FFFFFF !important;
+  }
+
+  html[data-theme="contraste"] input::placeholder {
+    color: #D1D5DB !important;
+  }
+
+  html[data-theme="contraste"] svg circle[stroke="#E5E0D8"] {
+    stroke: #525252 !important;
+  }
+
+  html[data-theme="contraste"] svg circle[stroke="#4D7C6F"] {
+    stroke: #FACC15 !important;
+  }
+
+  html[data-theme="contraste"] svg circle[stroke="#C26D53"] {
+    stroke: #FFFFFF !important;
+  }
+}

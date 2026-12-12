@@ -20,6 +20,8 @@ export type PreferredDuration = 5 | 10 | 15;
 
 export type TextSizePreference = 'normal' | 'large' | 'xlarge';
 
+export type VisualTheme = 'calido' | 'nocturno' | 'contraste';
+
 export interface QuizAnswers {
   mobility: MobilityLevel;
   goal: ExerciseGoal;

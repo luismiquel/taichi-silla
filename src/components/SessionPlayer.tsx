@@ -3,12 +3,14 @@ import {
   Award,
   Bell,
   BellOff,
+  Check,
   CheckCircle2,
   CloudRain,
   Music,
   Pause,
   Play,
   RotateCcw,
+  Share2,
   SkipBack,
   SkipForward,
   Volume2,
@@ -25,6 +27,10 @@ import {
   stopAmbientSound,
 } from '../utils/zenAudio';
 import { releaseScreenWakeLock, requestScreenWakeLock } from '../utils/wakeLock';
+import {
+  buildSessionShareMessage,
+  shareAchievement,
+} from '../utils/shareAchievement';
 import { ExerciseIllustration } from './ExerciseIllustration';
 
 interface SessionPlayerProps {
@@ -71,6 +77,7 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
   const [elapsedTotalSeconds, setElapsedTotalSeconds] = useState(0);
   // Continuous 0.2s tick for exact 4s inhale / 4s exhale visual pacemaker
   const [breathSeconds, setBreathSeconds] = useState(0);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const speechAvailable = isSpeechSupported();
   const webAudioAvailable = isWebAudioSupported();
@@ -343,13 +350,41 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
     circumference * (1 - (totalForCurrent > 0 ? secondsLeft / totalForCurrent : 0));
 
   if (isCompleted) {
-    const practicedMinutes = formatMinutes(
-      Math.max(elapsedTotalSeconds, plan.totalDurationSeconds)
+    const practicedTotalSeconds = Math.max(
+      elapsedTotalSeconds,
+      plan.totalDurationSeconds
     );
+    const practicedMinutesNumber = Math.max(
+      1,
+      Math.round(practicedTotalSeconds / 60)
+    );
+    const practicedMinutes = formatMinutes(practicedTotalSeconds);
     const completedWholeProgram =
       plan.programContext &&
       typeof programCompletedCount === 'number' &&
       programCompletedCount >= plan.programContext.program;
+
+    const handleShareSession = async () => {
+      const text = buildSessionShareMessage({
+        streakDays: Math.max(1, currentStreak),
+        practicedMinutes: practicedMinutesNumber,
+        planTitle: plan.title,
+      });
+      const result = await shareAchievement({
+        title: 'Mi práctica de Tai Chi en Silla',
+        text,
+      });
+      if (result === 'shared') {
+        setShareFeedback('¡Logro compartido con éxito!');
+      } else if (result === 'copied') {
+        setShareFeedback('¡Mensaje copiado! Listo para pegar en WhatsApp.');
+      } else if (result === 'failed') {
+        setShareFeedback('No se pudo copiar automáticamente en este navegador.');
+      }
+      if (result !== 'cancelled') {
+        window.setTimeout(() => setShareFeedback(null), 4500);
+      }
+    };
 
     return (
       <section
@@ -417,6 +452,19 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
 
           <button
             type="button"
+            onClick={() => void handleShareSession()}
+            className="min-h-[54px] px-6 py-3.5 rounded-xl border border-[#C6D8D1] bg-[#EEF4F1] hover:bg-[#DFECE7] text-[#1F2937] font-semibold type-btn transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            {shareFeedback ? (
+              <Check className="w-5 h-5 text-[#4D7C6F]" />
+            ) : (
+              <Share2 className="w-5 h-5 text-[#4D7C6F]" />
+            )}
+            <span>Compartir mi logro</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onReturnToPlan}
             className="min-h-[54px] px-7 py-3.5 rounded-xl bg-[#4D7C6F] hover:bg-[#3D655A] text-white font-semibold type-btn transition-colors whitespace-nowrap cursor-pointer"
           >
@@ -431,6 +479,16 @@ export const SessionPlayer: React.FC<SessionPlayerProps> = ({
             <span>Repetir rutina</span>
           </button>
         </div>
+
+        {shareFeedback && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="type-meta font-semibold text-[#4D7C6F]"
+          >
+            {shareFeedback}
+          </p>
+        )}
       </section>
     );
   }

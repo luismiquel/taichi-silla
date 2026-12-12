@@ -1,6 +1,10 @@
-import React, { useEffect } from 'react';
-import { Award, Download, Printer, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Award, Check, Download, Printer, Share2, X } from 'lucide-react';
 import { ProgramType } from '../types/taichi';
+import {
+  buildDiplomaShareMessage,
+  shareAchievement,
+} from '../utils/shareAchievement';
 
 interface ProgramDiplomaModalProps {
   program: ProgramType;
@@ -205,9 +209,32 @@ export const ProgramDiplomaModal: React.FC<ProgramDiplomaModalProps> = ({
   totalMinutesPracticed,
   onClose,
 }) => {
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const displayName = userName.trim() || 'Practicante de Tai Chi en Silla';
   const formattedDate = formatDiplomaDate(completedAtIso);
   const displayMinutes = Math.max(program * 7, totalMinutesPracticed);
+
+  const handleShareDiploma = async () => {
+    const text = buildDiplomaShareMessage({
+      programDays: program,
+      totalMinutes: displayMinutes,
+      userName: userName.trim() || undefined,
+    });
+    const result = await shareAchievement({
+      title: `Diploma de ${program} Días · Tai Chi en Silla`,
+      text,
+    });
+    if (result === 'shared') {
+      setShareFeedback('¡Diploma compartido con éxito!');
+    } else if (result === 'copied') {
+      setShareFeedback('¡Mensaje copiado! Listo para pegar en WhatsApp.');
+    } else if (result === 'failed') {
+      setShareFeedback('No se pudo copiar automáticamente en este navegador.');
+    }
+    if (result !== 'cancelled') {
+      window.setTimeout(() => setShareFeedback(null), 4500);
+    }
+  };
 
   useEffect(() => {
     document.body.classList.add('printing-diploma-active');
@@ -273,6 +300,19 @@ export const ProgramDiplomaModal: React.FC<ProgramDiplomaModalProps> = ({
           <div className="flex flex-wrap gap-2.5 shrink-0">
             <button
               type="button"
+              onClick={() => void handleShareDiploma()}
+              className="min-h-[52px] px-5 py-3 rounded-xl border border-[#C6D8D1] bg-[#EEF4F1] hover:bg-[#DFECE7] text-[#1F2937] font-semibold type-meta transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              {shareFeedback ? (
+                <Check className="w-5 h-5 text-[#4D7C6F]" />
+              ) : (
+                <Share2 className="w-5 h-5 text-[#4D7C6F]" />
+              )}
+              <span>Compartir mi logro</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() =>
                 downloadDiplomaPng({
                   displayName,
@@ -297,6 +337,16 @@ export const ProgramDiplomaModal: React.FC<ProgramDiplomaModalProps> = ({
             </button>
           </div>
         </div>
+
+        {shareFeedback && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="no-print type-meta font-semibold text-[#4D7C6F]"
+          >
+            {shareFeedback}
+          </p>
+        )}
 
         {/* Printable Elegant Certificate Card (Cream, Sage Green, Warm Gold) */}
         <div className="diploma-card bg-[#FAF8F5] border-4 border-[#4D7C6F] rounded-2xl p-3 sm:p-4">
